@@ -157,6 +157,14 @@ body.light .code{background:rgba(255,255,255,.9);color:#0f172a}
 </style>
 
 <style>
+.akpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem}@media(max-width:620px){.akpis{grid-template-columns:repeat(2,minmax(0,1fr))}.akpis>div:empty{display:none}}
+.akpi{border-radius:12px;border:1px solid var(--border-color);border-top:4px solid var(--k);background:var(--bg-surface);padding:.55rem .7rem;text-align:center}.akpi small{display:block;font-size:.62rem;font-weight:800;text-transform:uppercase;color:var(--text-muted)}.akpi strong{font-size:1.05rem;font-weight:900}
+.nrow{display:grid;grid-template-columns:84px minmax(0,1fr) 64px;gap:.5rem;align-items:center;margin:.3rem 0}
+.nlab{border:0;background:none;color:var(--text-secondary);font-weight:700;font-size:.78rem;text-align:left;cursor:pointer;padding:0}.nlab span{opacity:.6}
+.ntrack{height:30px;border-radius:7px;background:var(--bg-surface-2);overflow:hidden}.ntrack i{display:flex;align-items:center;justify-content:flex-end;height:100%;border-radius:7px;background:var(--accent);padding-right:.6rem}.ntrack b{color:var(--gold);font-size:.82rem;font-weight:900}
+.npc{font-size:.76rem;font-weight:800;text-align:right;white-space:nowrap}
+.adet{margin:.2rem 0 .7rem 92px;padding:.5rem .8rem;border-radius:10px;background:var(--bg-surface-2);font-size:.78rem}@media(max-width:560px){.adet{margin-left:0}}
+.atab td.acell span{display:inline-block;min-width:3.5rem;padding:.3rem .5rem;border-radius:6px;font-family:var(--mono);font-weight:800;text-align:center;white-space:nowrap}.atab td.acell{text-align:center}
 .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.9rem;margin-bottom:1rem}
 @media(max-width:1024px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){.kpis{grid-template-columns:minmax(0,1fr)}}
 .kpi{background:var(--bg-surface);border:1px solid var(--border-color);border-radius:var(--r);padding:1.15rem;box-shadow:var(--shadow-sm)}
@@ -261,9 +269,9 @@ const DEF_CAT=[['salario','Salario','ingreso',0],['venta','Venta','ingreso',9],[
 const DEF_FIN={accounts:[{id:'1',name:'Efectivo',balance:0,color:'#0f9d58',active:true},{id:'2',name:'Cuenta banco',balance:0,color:'#2563eb',active:true}],categories:DEF_CAT,recurring:[]};
 let S={settings:structuredClone(DEF_SET),shifts:structuredClone(DEF_SHIFTS),months:{},fin:structuredClone(DEF_FIN),mv:{}};
 const NOW=new Date();
-const UI={view:'ini',Y:NOW.getFullYear(),M:NOW.getMonth()+1,tool:'M',period:'all',painting:false,lastPaint:null,undo:[],rotOpen:false,logOpen:true,anaYear:NOW.getFullYear(),anaSem:'all',sim:null,finF:'todos',ics:[]};
+const UI={view:'ini',Y:NOW.getFullYear(),M:NOW.getMonth()+1,tool:'M',period:'all',painting:false,lastPaint:null,undo:[],rotOpen:false,logOpen:true,anaYear:NOW.getFullYear(),anaSem:'all',anaIng:false,anaEgr:false,anaOpen:{},sim:null,finF:'todos',ics:[]};
 const mk=(y,m)=>`${y}-${pad(m)}`;
-function month(y,m,create){const k=mk(y,m);let mo=S.months[k];if(!mo){mo={days:{},carry:false,salary:null,ing:[],egr:[],v:2};if(create)S.months[k]=mo}return mo}
+function month(y,m,create){const k=mk(y,m);let mo=S.months[k];if(!mo){mo={days:{},carry:false,salary:null,ing:[],egr:[],v:3};if(create)S.months[k]=mo}return mo}
 const entryAt=dt=>S.months[mk(dt.getFullYear(),dt.getMonth()+1)]?.days[dt.getDate()];
 const movs=y=>S.mv[y]||(S.mv[y]=[]);
 const LS='mf:';let db=null,dbBase=null;const timers={};
@@ -370,12 +378,12 @@ function summary(y,m,period='all'){const st=S.settings,n=getNorm(y,m),last=dim(y
 const VIEWS=[['ini','🏠 Inicio'],['cal','📅 Turnos'],['fin','💳 Finanzas'],['ana','📊 Análisis'],['cfg','⚙️ Ajustes']];
 const HASH={ini:'inicio',cal:'turnos',fin:'finanzas',ana:'analisis',cfg:'ajustes'};
 // Ajuste único (dic 2026): turnos de 8 h sin descanso y domingo/festivo como hora completa + recargo,
-// igual que la app de recargos de referencia. Solo cambia valores que seguían en el antiguo predeterminado.
-const OLD8={M:'06:00-14:00',T:'14:00-22:00',N:'22:00-06:00'};
-function migrate(){if(UI.sim)return;const st=S.settings;
- if((st.v||0)<2){if(st.sundayPay==='surcharge')st.sundayPay='full';S.shifts.forEach(x=>{if(OLD8[x.id]===x.start+'-'+x.end&&+x.breakMins===30)x.breakMins=0});st.v=2;save('settings')}
- for(const k in S.months){const mo=S.months[k];if(!mo||(mo.v||0)>=2)continue;for(const d in mo.days){const e=mo.days[d];if(OLD8[e.shiftId]===e.start+'-'+e.end&&+e.breakMins===30)e.breakMins=0}mo.v=2;save('m-'+k)}}
-function render(){migrate();$('#tabs').innerHTML=VIEWS.map(([k,l])=>`<button class="tab ${UI.view===k?'on':''}" data-a="view" data-v="${k}">${l}</button>`).join('');
+// igual que la app de recargos de referencia. Solo cambia los descansos de 30 min en turnos de 8 h (el antiguo predeterminado).
+const old8=e=>{const a=pt(e.start),b=pt(e.end);return a!==null&&b!==null&&((b-a+1440)%1440)===480&&+e.breakMins===30};
+function migrateRef(){if(UI.sim)return;const st=S.settings;
+ if((st.v||0)<3){if((st.v||0)<2&&st.sundayPay==='surcharge')st.sundayPay='full';S.shifts.forEach(x=>{if(x.type==='work'&&old8(x))x.breakMins=0});st.v=3;save('settings')}
+ for(const k in S.months){const mo=S.months[k];if(!mo||(mo.v||0)>=3)continue;for(const d in mo.days){const e=mo.days[d];if(shiftById(e.shiftId)?.type==='work'&&old8(e))e.breakMins=0}mo.v=3;save('m-'+k)}}
+function render(){migrateRef();$('#tabs').innerHTML=VIEWS.map(([k,l])=>`<button class="tab ${UI.view===k?'on':''}" data-a="view" data-v="${k}">${l}</button>`).join('');
  $('#hdrNorm').textContent=getNorm(UI.Y,UI.M).code;$('#simBar').style.display=UI.sim?'block':'none';
  document.body.classList.toggle('wmode',UI.wmode===true);$('#main').innerHTML=UI.wmode?vIni(true):({ini:vIni,cal:vCal,ana:vAna,fin:vFin,cfg:vCfg})[UI.view]();try{const h='#'+(UI.wmode?'widget':HASH[UI.view]);if(location.hash!==h)history.replaceState(null,'',h)}catch{}if(UI.view==='ana')drawChart()}
 
@@ -514,33 +522,29 @@ function paint(d,toggle){const{Y,M}=UI,mo=month(Y,M,true);if(UI.tool==='__DEL'){
 
 /* ===================== 10. VISTA ANÁLISIS ===================== */
 function annual(){const y=UI.anaYear,a=UI.anaSem==='s2'?7:1,b=UI.anaSem==='s1'?6:12,out=[];for(let m=a;m<=b;m++)out.push(summary(y,m,'all'));return out}
-function vAna(){const y=UI.anaYear,ms=annual(),act=ms.filter(m=>m.D.worked>0||m.total>0),totNet=act.reduce((a,m)=>a+m.neto,0),avg=act.length?totNet/act.length:0;
- const tBase=act.reduce((a,m)=>a+m.baseProp,0),tSur=act.reduce((a,m)=>a+m.total,0),pct=tBase?tSur/tBase*100:0;
- const mx=act.length?act.reduce((a,b)=>b.neto>a.neto?b:a):null,mn=act.length?act.reduce((a,b)=>b.neto<a.neto?b:a):null;
- const prima=act.length?act.reduce((a,m)=>a+m.baseProp+m.total+m.transport,0)/act.length:0;
- const gastos=m=>movs(y).filter(x=>x.type==='gasto'&&x.date.startsWith(mk(y,m))).reduce((a,x)=>a+x.amount,0);
- const ins=[];if(y<=2025)ins.push('En <b>julio 2025</b> el divisor baja de 230h a 220h (+4,55% en la hora ordinaria) y el recargo dominical sube de 75% a 80%. Desde el <b>25 de diciembre de 2025</b> la jornada nocturna empieza a las 19:00.');
- else if(y===2026)ins.push('Todo <b>2026</b> tiene franja nocturna desde las <b>19:00</b>. Desde <b>julio 2026</b> rige la jornada de <b>42h (divisor 210h)</b> y el dominical/festivo sube del 80% al <b>90%</b>.');
- else ins.push(`En <b>${y}</b> se mantiene el divisor de 210h (42h/semana)${y===2027?' y desde <b>julio 2027</b> el recargo dominical/festivo llega al <b>100%</b>':' con dominical/festivo al 100%'}.`);
- const top=[...act].sort((a,b)=>b.total-a.total)[0];if(top&&top.total>0)ins.push(`Tu mes con más recargos y extras es <b>${MES[top.m-1]}</b>: <b>${fmt(top.total)}</b> (${top.SU.xh.toFixed(1)} h con recargo).`);
- if(act.length){const g=act.reduce((a,m)=>a+gastos(m.m),0);if(g)ins.push(`Gastaste <b>${fmt(g)}</b> según Finanzas, el ${(g/totNet*100).toFixed(0)}% de tu neto del periodo.`)}
- let prev=null;
- return`<div class="card"><div class="cb row sb"><div class="row"><div><label class="f">Año</label><select data-ch="anaYear" style="width:auto;font-weight:800">${[2025,2026,2027,2028].map(v=>`<option ${v===y?'selected':''}>${v}</option>`).join('')}</select></div>
-   <div><label class="f">Periodo</label><select data-ch="anaSem" style="width:auto">${[['all','Todo el año'],['s1','1er semestre'],['s2','2do semestre']].map(([k,l])=>`<option value="${k}" ${UI.anaSem===k?'selected':''}>${l}</option>`).join('')}</select></div></div>
-   <div class="row">${UI.sim?'<button class="btn br" data-a="simRestore">↩️ Restaurar mis datos</button>':'<button class="btn bo" data-a="sim">✨ Simular año ejemplo</button>'}<button class="btn bg" data-a="waY">💬 Copiar resumen anual</button><button class="btn bp" data-a="csvY">📥 CSV anual</button></div></div></div>
- <div class="kpis"><div class="kpi"><small>Neto acumulado</small><strong class="tp">${fmt(totNet)}</strong><span>Promedio mensual activo (${act.length}m): ${fmt(avg)}</span></div>
-  <div class="kpi"><small>Recargos y extras</small><strong class="te">${fmt(tSur)}</strong><span>${pct.toFixed(1)}% adicional sobre el básico</span></div>
-  <div class="kpi"><small>Mayor vs. menor ingreso</small><strong>${fmt(mx?mx.neto-mn.neto:0)}</strong><span>${mx?`Mayor: ${MES[mx.m-1]} (${fmt(mx.neto)}) · Menor: ${MES[mn.m-1]} (${fmt(mn.neto)})`:'Programa turnos o simula un año'}</span></div>
-  <div class="kpi"><small>Proyección prima anual</small><strong class="tg">${fmt(prima)}</strong><span>~${fmt(prima/2)} en junio + ~${fmt(prima/2)} en diciembre</span></div></div>
- <div class="insight"><b>💡 Hallazgos ${y}</b><ul>${ins.map(t=>`<li>${t}</li>`).join('')}</ul></div>
- <div class="card"><div class="ch"><div><div class="ct">📈 Composición mensual de ingresos</div><div class="cs">Pasa el cursor para ver el detalle · toca una barra para abrir ese mes</div></div></div><div class="cb">
-  <div class="legend"><span><i style="background:var(--accent)"></i>Salario básico</span><span><i style="background:var(--primary)"></i>Recargos</span><span><i style="background:var(--success)"></i>Horas extra</span><span><i style="background:var(--gold)"></i>Aux. transporte</span><span><i style="background:var(--primary);height:3px"></i>Promedio neto</span></div>
-  <svg id="chart" style="width:100%;height:310px;display:block" role="img" aria-label="Gráfico de ingresos por mes"></svg></div></div>
- <div class="card"><div class="ch"><div><div class="ct">📑 Tabla comparativa mes a mes (${y})</div><div class="cs">Cada mes aplica el SMLMV, divisor, recargo dominical y franja nocturna de su semestre</div></div></div>
-  <div class="scroll"><table><thead><tr><th>Mes</th><th>Norma</th><th class="num">Días / Hrs</th><th class="num">Básico</th><th class="num">Recargos</th><th class="num">Extras</th><th class="num">Aux.</th><th class="num">Devengado</th><th class="num">Deducc.</th><th class="num">Q1</th><th class="num">Q2</th><th class="num">Neto</th><th class="num">Var.</th><th class="num">Gastos</th><th></th></tr></thead><tbody>
-  ${ms.map(m=>{let v='—';if(prev&&m.neto>0){const p=(m.neto-prev)/prev*100;v=`<span class="${p>=0?'te':'tr'}">${p>=0?'+':''}${p.toFixed(1)}%</span>`}if(m.neto>0&&m.D.worked)prev=m.neto;
-   return`<tr><td style="font-weight:800">${MES[m.m-1]}</td><td><span class="pill">${esc(m.n.code)}</span> <span class="mute">${m.n.divisor}h · ${Math.round(m.n.sunday*100)}%</span></td><td class="num">${m.D.worked}d / ${m.D.net.toFixed(0)}h</td><td class="num">${fmt(m.baseProp)}</td><td class="num tp">${fmt(m.sur)}</td><td class="num te">${fmt(m.ext)}</td><td class="num">${fmt(m.transport)}</td><td class="num" style="font-weight:800">${fmt(m.dev)}</td><td class="num tr">−${fmt(m.ded)}</td><td class="num">${fmt(m.q1)}</td><td class="num">${fmt(m.q2)}</td><td class="num tp" style="font-weight:800">${fmt(m.neto)}</td><td class="num">${v}</td><td class="num">${fmt(gastos(m.m))}</td><td><button class="btn" data-a="goMonth" data-v="${y}-${m.m}">Editar →</button></td></tr>`}).join('')}
-  <tr style="font-weight:900"><td colspan="2">TOTAL</td><td class="num">${ms.reduce((a,m)=>a+m.D.worked,0)}d</td><td class="num">${fmt(ms.reduce((a,m)=>a+m.baseProp,0))}</td><td class="num tp">${fmt(ms.reduce((a,m)=>a+m.sur,0))}</td><td class="num te">${fmt(ms.reduce((a,m)=>a+m.ext,0))}</td><td class="num">${fmt(ms.reduce((a,m)=>a+m.transport,0))}</td><td class="num">${fmt(ms.reduce((a,m)=>a+m.dev,0))}</td><td class="num tr">−${fmt(ms.reduce((a,m)=>a+m.ded,0))}</td><td></td><td></td><td class="num tp">${fmt(ms.reduce((a,m)=>a+m.neto,0))}</td><td></td><td class="num">${fmt(ms.reduce((a,m)=>a+gastos(m.m),0))}</td><td></td></tr></tbody></table></div></div>`}
+// Meses que liquidan turnos (con mes vencido, el pago de febrero liquida los turnos de enero)
+function anaMonths(){return annual().filter(m=>m.SU.rows.length>0).map(m=>{const ing=UI.anaIng?0:m.ingLey+m.ingNo,egr=UI.anaEgr?0:m.egr;
+ return{...m,netoA:m.neto-ing+egr,sinAdic:m.neto+m.egr-ing,sinEgr:m.dev-ing,q2A:m.q2-ing+egr}})}
+function vAna(){const y=UI.anaYear,ms=anaMonths(),n=ms.length,avg=f=>n?ms.reduce((a,m)=>a+f(m),0)/n:0,MS=MES.map(x=>x.slice(0,3));
+ const prima=(a,b)=>ms.filter(m=>m.m>=a&&m.m<=b).reduce((t,m)=>t+m.baseProp+m.total+m.transport+m.ingLey,0)/12;
+ const kpi=(t,v,c)=>`<div class="akpi" style="--k:${c}"><small>${t}</small><strong style="color:${c}">${fmt(v)}</strong></div>`;
+ const mxN=Math.max(1,...ms.map(m=>m.netoA)),mxQ2=Math.max(1,...ms.map(m=>m.q2A)),mxQ1=Math.max(1,...ms.map(m=>m.q1)),diffs=ms.map((m,i)=>i?m.netoA-ms[i-1].netoA:null),mxD=Math.max(1,...diffs.map(d=>Math.abs(d||0)));
+ const lab=m=>`${MS[m.m-1]} ${m.y}`,cell=(v,mx,c)=>`<td class="acell"><span style="width:${Math.max(8,v/mx*100)}%;background:${c}">${dots(v)}</span></td>`;
+ const det=m=>`<div class="adet"><div class="li"><span>Turnos liquidados</span><b>${MES[(m.vencido?m.pm:m.m)-1]} · ${m.SU.worked} días · ${m.SU.net.toFixed(1)} h</b></div><div class="li"><span>Salario básico</span><b>${fmt(m.baseProp)}</b></div><div class="li"><span>Recargos</span><b class="tp">${fmt(m.sur)}</b></div><div class="li"><span>Horas extra</span><b class="te">${fmt(m.ext)}</b></div>${m.transport?`<div class="li"><span>Aux. transporte</span><b>${fmt(m.transport)}</b></div>`:''}${m.ingLey+m.ingNo?`<div class="li"><span>Ingresos extra${UI.anaIng?'':' (no incluidos)'}</span><b>${fmt(m.ingLey+m.ingNo)}</b></div>`:''}<div class="li"><span>Salud y pensión${m.fsp?' + fondo de solidaridad':''}</span><b class="tr">−${fmt(m.ded)}</b></div>${m.egr?`<div class="li"><span>Egresos extra${UI.anaEgr?'':' (no incluidos)'}</span><b class="tr">−${fmt(m.egr)}</b></div>`:''}<div class="li"><span>Quincena 1 · Quincena 2</span><b>${fmt(m.q1)} · ${fmt(m.q2A)}</b></div><div class="row" style="margin-top:.4rem"><button class="btn" data-a="goMonth" data-v="${m.y}-${m.m}">Ver ${MES[m.m-1]} →</button></div></div>`;
+ const allOpen=n&&ms.every(m=>UI.anaOpen[m.m]);
+ return`<div class="card"><div class="cb row sb"><div class="row"><b class="mute" style="letter-spacing:.06em">ANÁLISIS:</b><select data-ch="anaYear" style="width:auto;font-weight:800">${[2025,2026,2027,2028].map(v=>`<option ${v===y?'selected':''}>${v}</option>`).join('')}</select>
+   <select data-ch="anaSem" style="width:auto" aria-label="Meses">${[['all','Meses: todo el año'],['s1','Meses: 1er semestre'],['s2','Meses: 2do semestre']].map(([k,l])=>`<option value="${k}" ${UI.anaSem===k?'selected':''}>${l}</option>`).join('')}</select></div>
+   <div class="row">${UI.sim?'<button class="btn br" data-a="simRestore">↩️ Restaurar mis datos</button>':'<button class="btn bo" data-a="sim">✨ Simular año ejemplo</button>'}<button class="btn bg" data-a="waY">💬 Copiar resumen</button><button class="btn bp" data-a="csvY">📥 CSV</button></div></div></div>
+ <div class="card"><div class="cb"><div class="akpis">${kpi('Neto promedio',avg(m=>m.netoA),'var(--accent)')}${kpi('Neto sin dcto. adic.',avg(m=>m.sinAdic),'var(--success)')}${kpi('Neto sin egresos',avg(m=>m.sinEgr),'#0891b2')}
+  ${kpi('Recargo promedio',avg(m=>m.sur),'var(--primary)')}${kpi('Extras promedio',avg(m=>m.ext),'var(--gold)')}<div></div>${kpi('Prima semestre 1',prima(1,6),'#db2777')}${kpi('Prima semestre 2',prima(7,12),'#c026d3')}</div>
+  <p class="mute" style="margin-top:.5rem">Promedios de los ${n} pago(s) con turnos liquidados. Prima = suma de básico, recargos, extras y auxilio del semestre ÷ 12.</p></div></div>
+ <div class="card"><div class="ch"><div class="ct">Neto por mes</div><button class="btn bb" data-a="anaExp">${allOpen?'Contraer':'Expandir'}</button></div><div class="cb">
+  ${ms.map((m,i)=>{const d=diffs[i],pc=d===null||!ms[i-1].netoA?null:d/ms[i-1].netoA*100;return`<div class="nrow"><button class="nlab" data-a="anaRow" data-v="${m.m}" aria-expanded="${!!UI.anaOpen[m.m]}">${lab(m)} <span>${UI.anaOpen[m.m]?'▴':'▾'}</span></button><div class="ntrack"><i style="width:${Math.max(6,m.netoA/mxN*100)}%"><b>${dots(m.netoA)}</b></i></div><span class="npc ${pc===null?'mute':pc>=0?'te':'tr'}">${pc===null?'':(pc>=0?'▲ ':'▼ ')+Math.abs(pc).toFixed(1)+'%'}</span></div>${UI.anaOpen[m.m]?det(m):''}`}).join('')||'<p class="empty">No hay pagos con turnos en este periodo. Programa o importa turnos, o simula un año.</p>'}</div></div>
+ <div class="card"><div class="ch"><div class="ct">Tabla comparativa</div></div><div class="scroll"><table class="atab"><thead><tr><th>Pago</th><th class="num">Neto</th><th class="num">Q1</th><th class="num">Q2</th><th class="num">Vs mes anterior</th></tr></thead><tbody>
+  ${ms.map((m,i)=>{const d=diffs[i];return`<tr><td style="font-weight:800;white-space:nowrap"><button class="nlab" data-a="goMonth" data-v="${m.y}-${m.m}">${MS[m.m-1]} ${String(m.y).slice(2)}</button></td>${cell(m.netoA,mxN,'var(--success-soft)')}${cell(m.q1,mxQ1,'var(--accent-soft)')}${cell(m.q2A,mxQ2,'rgba(168,85,247,.2)')}
+   <td class="acell">${d===null?'<span class="mute" style="background:none">—</span>':`<span class="${d>=0?'te':'tr'}" style="width:${Math.max(8,Math.abs(d)/mxD*100)}%;background:${d>=0?'var(--success-soft)':'var(--danger-soft)'}">${dots(Math.abs(d))} ${d>=0?'▲':'▼'}</span>`}</td></tr>`}).join('')}
+  ${n?`<tr style="font-weight:900"><td>Total</td><td class="num">${fmt(ms.reduce((a,m)=>a+m.netoA,0))}</td><td class="num">${fmt(ms.reduce((a,m)=>a+m.q1,0))}</td><td class="num">${fmt(ms.reduce((a,m)=>a+m.q2A,0))}</td><td></td></tr>`:''}</tbody></table></div>
+  <div class="cb"><label class="tog"><span>💲 Incluir ingresos extra</span><input type="checkbox" data-a="anaTog" data-v="anaIng" ${UI.anaIng?'checked':''}></label><label class="tog"><span>💲 Incluir egresos extra</span><input type="checkbox" data-a="anaTog" data-v="anaEgr" ${UI.anaEgr?'checked':''}></label></div></div>`}
 let chartData=[];
 function drawChart(){const svg=$('#chart');if(!svg)return;const ms=annual();chartData=ms;const W=svg.clientWidth||900,H=310,pL=W<500?48:76,pR=16,pT=20,pB=42,cw=W-pL-pR,chH=H-pT-pB,v=S.settings.theme.vars;
  const max=Math.max(2500000,...ms.map(m=>m.dev))*1.12,yS=x=>pT+chH-x/max*chH,act=ms.filter(m=>m.D.worked>0),avg=act.length?act.reduce((a,m)=>a+m.neto,0)/act.length:0;
@@ -864,6 +868,7 @@ const findMov=id=>{for(const y in S.mv){const i=S.mv[y].findIndex(x=>x.id===id);
 const go=(y,m)=>{UI.Y=y;UI.M=m;render()};
 const A={
  view:v=>{UI.view=v;render();scrollTo(0,0)},prev:()=>UI.M===1?go(UI.Y-1,12):go(UI.Y,UI.M-1),next:()=>UI.M===12?go(UI.Y+1,1):go(UI.Y,UI.M+1),today:()=>go(NOW.getFullYear(),NOW.getMonth()+1),
+ anaRow:v=>{UI.anaOpen[v]=!UI.anaOpen[v];render()},anaExp:()=>{const ms=anaMonths(),open=!ms.every(m=>UI.anaOpen[m.m]);UI.anaOpen={};if(open)ms.forEach(m=>UI.anaOpen[m.m]=true);render()},anaTog:(v,el)=>{UI[v]=el.checked;render()},
  goMonth:v=>{const[y,m]=v.split('-').map(Number);$('#tip').style.display='none';UI.view='cal';go(y,m)},
  tool:v=>{UI.tool=v;render()},undo,rot:()=>{UI.rotOpen=!UI.rotOpen;render()},log:()=>{UI.logOpen=!UI.logOpen;render()},
  rotApply:()=>{pushUndo();fillCycle(UI.Y,UI.M,$('#rotPat').value,Math.max(1,Math.min(31,+$('#rotDay').value||1)));saveM(UI.Y,UI.M);render();toast('Rotación aplicada al mes','ok')},
