@@ -51,6 +51,38 @@ El resumen (`#widget`) es una vista compacta, ideal para anclarla también como 
 **Android:** Chrome no permite widgets de apps web. Lo más cercano y gratuito es instalar la app y usar sus accesos
 directos (incluido *Resumen del mes*), que abren el resumen en un toque.
 
+## Importar movimientos desde el correo (Gmail)
+
+La app puede leer los correos de notificación de **Bancolombia**, **Nu** y **Davivienda** y proponerte los gastos,
+ingresos y transferencias. Tú los revisas y apruebas antes de que se guarden.
+
+- **Solo lectura:** el permiso de Google (`gmail.readonly`) no deja enviar, borrar ni cambiar correos.
+- **Se queda en tu dispositivo:** los correos se leen directamente desde el navegador y no se guardan.
+  El permiso dura una hora y tampoco se guarda. Solo se guardan los movimientos que apruebes.
+- **Sin duplicados:** cada movimiento recuerda de qué correo vino; al volver a importar, esos correos se saltan.
+  Si un movimiento igual (misma fecha y monto) ya lo habías anotado a mano, aparece desmarcado.
+- **Varias cuentas de Gmail:** si un banco te escribe a otro correo, usa *Usar otra cuenta de Gmail* y repite.
+
+### Configuración (una sola vez, gratis)
+
+1. Entra a [console.cloud.google.com](https://console.cloud.google.com/) y crea un proyecto (por ejemplo «Finanzas»).
+2. Busca **Gmail API** y pulsa **Habilitar**.
+3. Abre **Google Auth Platform** (pantalla de consentimiento): tipo **Externo**, nombre de la app y tu correo.
+   En **Público → Usuarios de prueba** agrega cada Gmail donde te llegan los correos del banco.
+4. En **Acceso a los datos** agrega el permiso `https://www.googleapis.com/auth/gmail.readonly`.
+5. En **Clientes** crea uno de tipo **Aplicación web**. En **Orígenes autorizados de JavaScript** pon
+   `https://bikut4.github.io`.
+6. Copia el **ID de cliente** y pégalo en la app: **Ajustes → Movimientos desde el correo**.
+7. Al conectar, Google avisa que la app «no está verificada» porque la creaste tú: pulsa **Continuar**.
+
+En **Ajustes** escribe también tus apellidos o llaves (por ejemplo `Ocampo, @mi-llave`): así la app reconoce las
+transferencias entre tus propias cuentas y no las cuenta como gasto o ingreso.
+
+Para usarlo: **Finanzas → Importar del correo**. Si algún correo del banco no se reconoce, aparece en la lista
+*«correos que no supe leer»* con un botón para copiar su texto y agregar ese formato a `bancos.js`.
+
+Las pruebas del lector se corren con `node tests/bancos.test.js`.
+
 ## Actualizar la app
 
 Cada cambio que se sube a la rama `main` se publica solo en GitHub Pages en 1–2 minutos.
