@@ -347,7 +347,8 @@ function value(res,n){const H=n.base/n.divisor;let sur=0,ext=0;concepts(n).forEa
 
 function prevNight(y,m){const dt=new Date(y,m-1,0),en=entryAt(dt),sh=en&&shiftById(en.shiftId);if(!sh||sh.type!=='work')return null;
  const r=simulate(dt,en,getNorm(dt.getFullYear(),dt.getMonth()+1)),p=r.byDay?.[1];return p&&p.mins?{dt,sh,hours:p.mins/60}:null}
-function daysCalc(y,m,from,to){const n=getNorm(y,m),mo=month(y,m),agg=zeroH(),rows=[];let worked=0,trans=0,net=0,entries=0,firstHalf=0;
+function daysCalc(y,m,from,to,div){const n=getNorm(y,m);if(div)n.divisor=div; // div: divisor del mes de pago (mes vencido)
+ const mo=month(y,m),agg=zeroH(),rows=[];let worked=0,trans=0,net=0,entries=0,firstHalf=0;
  const memo={},simAt=k=>{if(k in memo)return memo[k];const dt=new Date(y,m-1,k),en=entryAt(dt);return memo[k]=en?simulate(dt,en,n):null};
  for(let d=from;d<=to;d++){const dt=new Date(y,m-1,d),en=mo.days[d],own=simAt(d);
   // cada día suma lo trabajado en su fecha: su turno y la madrugada del turno noche del día anterior
@@ -363,7 +364,7 @@ function daysCalc(y,m,from,to){const n=getNorm(y,m),mo=month(y,m),agg=zeroH(),ro
 function summary(y,m,period='all'){const st=S.settings,n=getNorm(y,m),last=dim(y,m);
  const from=period==='q2'?16:1,to=period==='q1'?15:last,D=daysCalc(y,m,from,to);
  let py=y,pm=m-1;if(!pm){pm=12;py--}
- const vencido=st.settle==='vencido'&&period==='all',SU=vencido?daysCalc(py,pm,1,dim(py,pm)):D;
+ const vencido=st.settle==='vencido'&&period==='all',SU=vencido?daysCalc(py,pm,1,dim(py,pm),n.divisor):D;
  const full=period==='all'?30:15;let baseDays;
  if(st.baseMode==='full')baseDays=full;else baseDays=Object.keys(month(y,m).days).length||month(y,m).carry||prevNight(y,m)?full:0 // días sin turno = descanso remunerado
  const baseProp=n.base/30*baseDays,eligible=st.includeTransport&&n.base>0&&n.base<=n.smlmv*2,tDays=baseDays===full?full:D.trans,transport=eligible?n.aux/30*tDays:0;
