@@ -78,8 +78,8 @@ ingresos y transferencias. Tú los revisas y apruebas antes de que se guarden.
 En **Ajustes** escribe también tus apellidos o llaves (por ejemplo `Ocampo, @mi-llave`): así la app reconoce las
 transferencias entre tus propias cuentas y no las cuenta como gasto o ingreso.
 
-Para usarlo: **Finanzas → Importar del correo**. Si algún correo del banco no se reconoce, aparece en la lista
-*«correos que no supe leer»* con un botón para copiar su texto y agregar ese formato a `bancos.js`.
+Para usarlo: **Finanzas → Importar del correo**. Si algún correo del banco tiene un formato que la app no conoce,
+igual aparece en la lista, desmarcado y con un pedazo de su texto: escribes o corriges el monto, eliges el tipo y lo agregas.
 
 Las pruebas del lector se corren con `node tests/bancos.test.js`.
 

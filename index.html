@@ -817,7 +817,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#ov').classList.
    Todo pasa en este dispositivo: la app pide a Google permiso de solo lectura, lee los correos
    de los bancos y crea movimientos. El permiso dura una hora y no se guarda en ningún lado. */
 const BK=window.MF_BANCOS;
-const MAIL={token:null,exp:0,email:'',rows:[],unknown:[],seen:0,busy:false,gis:null,since:''};
+const MAIL={token:null,exp:0,email:'',rows:[],seen:0,busy:false,gis:null,since:''};
 function mailCfg(){const st=S.settings;if(!st.mail)st.mail={};const m=st.mail;m.clientId=m.clientId||'';m.own=m.own||'';m.banks=m.banks||{};
  Object.keys(BK.BANKS).forEach(k=>{m.banks[k]={on:true,acc:'',...(m.banks[k]||{})}});return m}
 const mailDone=()=>new Set([...(S.fin.mailDone||[]),...Object.values(S.mv).flat().filter(x=>x.ext).map(x=>String(x.ext).replace(/^gm:/,''))]);
@@ -876,8 +876,12 @@ async function mailRun(){const m=mailCfg(),banks=Object.keys(BK.BANKS).filter(k=
   const msgs=await pool(todo,6,async id=>{const x=await gm('messages/'+id+'?format=full');const h=k=>(x.payload?.headers||[]).find(y=>y.name.toLowerCase()===k)?.value||'';
    const p=$('#gmProg');if(p)p.textContent=`Leyendo ${++c} de ${todo.length} correos…`;return{id,from:h('from'),subject:h('subject'),snippet:x.snippet||'',date:+x.internalDate,...bodies(x.payload)}});
   const own=m.own.split(',').map(s=>s.trim()).filter(Boolean),rules=S.fin.mailRules||{};
-  MAIL.rows=[];MAIL.unknown=[];MAIL.seen=ids.length;
-  msgs.forEach(msg=>{const p=BK.parse(msg);if(!p){if(!/extracto|contrase|sesi[oó]n|certificado|bienvenid/i.test(msg.subject))MAIL.unknown.push({id:msg.id,subject:msg.subject,date:msg.date,text:BK.htmlToText(msg.html)||msg.text||msg.snippet});return}
+  MAIL.rows=[];MAIL.seen=ids.length;
+  msgs.forEach(msg=>{const p=BK.parse(msg);if(!p){if(/extracto|contrase|sesi[oó]n|certificado|bienvenid/i.test(msg.subject))return;
+    // Correo del banco con un formato que el lector no conoce: se muestra igual para completarlo a mano.
+    const txt=(msg.text||BK.htmlToText(msg.html)||msg.snippet).replace(/[|*#_]+/g,' ').replace(/\s+/g,' ').trim(),bank=BK.bankOf(msg.from),$m=txt.match(/\$\s?([\d.,]+)/),amt=$m?BK.amount($m[1]):0;
+    MAIL.rows.push({id:msg.id,bank,kind:'gasto',amount:amt>0?amt:0,date:BK.dateOf('',msg.date),desc:String(msg.subject||'Movimiento').slice(0,80),place:'',counterpart:'',type:'gasto',manual:true,preview:txt.slice(0,220),
+     note:'No reconocí este correo: revisa monto, tipo y descripción antes de agregarlo',cat:'otros',acc:bankAcc(bank),to:'',on:false,key:''});return}
    const s=BK.suggest(p,{own}),key=BK.fold(p.counterpart||p.desc).slice(0,40),type=s.type,acc=bankAcc(p.bank);
    const to=type==='transfer'?(s.toBank?bankAcc(s.toBank):S.fin.accounts.find(a=>a.id!==acc)?.id||''):'';
    const dupe=type!=='omitir'&&(S.mv[p.date.slice(0,4)]||[]).some(x=>!x.ext&&x.date===p.date&&Math.round(x.amount)===p.amount);
@@ -892,20 +896,19 @@ function mailReview(){const R=MAIL.rows,sel=R.filter(r=>r.on&&r.type!=='omitir')
  <p class="mute" style="margin-top:.3rem">${esc(MAIL.email)} · ${MAIL.seen} correo${MAIL.seen===1?'':'s'} de bancos revisado${MAIL.seen===1?'':'s'}. Desmarca lo que no quieras agregar; puedes cambiar tipo, categoría y descripción.</p>
  <div style="margin-top:.6rem">${R.map((r,i)=>`<div style="display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.5rem;align-items:start;padding:.6rem 0;border-bottom:1px solid var(--border-color);${r.on&&r.type!=='omitir'?'':'opacity:.55'}">
   <input type="checkbox" data-gm="${i}.on" ${r.on&&r.type!=='omitir'?'checked':''} ${r.type==='omitir'?'disabled':''} aria-label="Agregar">
-  <div><input data-gm="${i}.desc" value="${esc(r.desc)}" style="min-height:36px;padding:.3rem .5rem"><div class="mute" style="margin:.25rem 0">${esc(shortD(r.date))} ${esc(r.date.slice(0,4))} · ${esc(BK.BANKS[r.bank].name)}${r.note?` · <span class="tg">${esc(r.note)}</span>`:''}</div>
+  <div><input data-gm="${i}.desc" value="${esc(r.desc)}" style="min-height:36px;padding:.3rem .5rem"><div class="mute" style="margin:.25rem 0">${esc(shortD(r.date))} ${esc(r.date.slice(0,4))} · ${esc(BK.BANKS[r.bank].name)}${r.note?` · <span class="tg">${esc(r.note)}</span>`:''}${r.manual?`<br><span style="font-size:.72rem">«${esc(r.preview)}…»</span>`:''}</div>
    <div class="row" style="flex-wrap:nowrap"><select data-gm="${i}.type" style="min-height:36px;padding:.2rem .4rem">${[['gasto','Gasto'],['ingreso','Ingreso'],['transfer','Transferencia'],['omitir','No agregar']].map(([v,l])=>`<option value="${v}" ${r.type===v?'selected':''}>${l}</option>`).join('')}</select>
    ${r.type==='transfer'?`<select data-gm="${i}.to" style="min-height:36px;padding:.2rem .4rem" aria-label="Cuenta destino"><option value="">A la cuenta…</option>${String(r.to).startsWith('new:')?`<option value="${esc(r.to)}" selected>→ ${esc(accLabel(r.to))}</option>`:''}${S.fin.accounts.map(a=>`<option value="${esc(a.id)}" ${a.id===r.to?'selected':''}>→ ${esc(a.name)}</option>`).join('')}</select>`
     :r.type==='omitir'?'':`<select data-gm="${i}.cat" style="min-height:36px;padding:.2rem .4rem" aria-label="Categoría">${cats(r.type).map(c=>`<option value="${esc(c.id)}" ${c.id===r.cat?'selected':''}>${esc(c.label)}</option>`).join('')}</select>`}</div></div>
-  <b class="${r.type==='ingreso'?'te':r.type==='gasto'?'tr':'mute'}" style="white-space:nowrap">${r.type==='gasto'?'−':r.type==='ingreso'?'+':''}${fmt(r.amount)}</b></div>`).join('')}</div>
- ${MAIL.unknown.length?`<details style="margin-top:.8rem"><summary class="mute" style="cursor:pointer;font-weight:700">${MAIL.unknown.length} correo${MAIL.unknown.length>1?'s':''} del banco que no supe leer</summary>
-  ${MAIL.unknown.map((u,i)=>`<div class="li"><span>${esc(u.subject||'(sin asunto)')}<br><span class="mute">${esc(keyOf(new Date(u.date)))}</span></span><button class="btn" data-a="mailCopy" data-v="${i}">Copiar texto</button></div>`).join('')}
-  <p class="mute" style="margin-top:.4rem">Si es un movimiento, copia su texto y compártelo para enseñarle a la app ese formato.</p></details>`:''}
+  ${r.manual?`<input data-gm="${i}.amount" inputmode="decimal" value="${r.amount||''}" placeholder="Monto" aria-label="Monto" style="width:110px;min-height:36px;padding:.3rem .5rem">`:`<b class="${r.type==='ingreso'?'te':r.type==='gasto'?'tr':'mute'}" style="white-space:nowrap">${r.type==='gasto'?'−':r.type==='ingreso'?'+':''}${fmt(r.amount)}</b>`}</div>`).join('')}</div>
+
  <div class="mf"><button class="btn" data-a="mail">← Buscar de nuevo</button><div class="row"><button class="btn" data-a="close">Cancelar</button><button class="btn bp" data-a="mailSave" ${R.length?'':'disabled'}>${sel.length?`Agregar ${sel.length}`:'Marcar como revisados'}</button></div></div>`,true);
  const md=$('#md');if(md)md.scrollTop=top}
 
 function mailSave(){const m=mailCfg(),R=MAIL.rows,made={},years=new Set();
  const real=id=>{if(!String(id).startsWith('new:'))return id;if(made[id])return made[id];const k=id.slice(4),a={id:uid(),name:BK.BANKS[k]?.name||k,balance:0,color:HEX[S.fin.accounts.length%HEX.length],active:true};S.fin.accounts.push(a);made[id]=a.id;if(m.banks[k])m.banks[k].acc=a.id;return a.id};
  const go=R.filter(r=>r.on&&r.type!=='omitir');
+ for(const r of go)if(!(r.amount>0)){toast('Escribe el monto de «'+r.desc+'»','err');return}
  for(const r of go)if(r.type==='transfer'&&(!r.to||r.to===r.acc)){toast('Elige la cuenta destino de «'+r.desc+'»','err');return}
  S.fin.mailRules=S.fin.mailRules||{};
  go.forEach(r=>{const acc=real(r.acc),y=r.date.slice(0,4);movs(y).push({id:uid(),type:r.type,amount:r.amount,date:r.date,desc:r.desc.trim(),place:r.place||'',cat:r.type==='transfer'?'':r.cat,acc,to:r.type==='transfer'?real(r.to):'',ext:'gm:'+r.id});years.add(y);
@@ -921,11 +924,10 @@ Object.assign(A,{
  mail:()=>mailStart(),
  mailCid:()=>{const v=$('#gmCid').value.trim();if(!/\.apps\.googleusercontent\.com$/.test(v)){toast('Ese no parece un ID de cliente de Google','err');return}mailCfg().clientId=v;save('settings');mailStart()},
  mailGo:()=>mailAuth(false),mailSwitch:()=>mailAuth(true),
- mailSave,
- mailCopy:async v=>{const u=MAIL.unknown[+v];try{await navigator.clipboard.writeText((u.subject||'')+'\n'+String(u.text||'').replace(/\s+/g,' ').trim());toast('Texto copiado','ok')}catch{toast('No se pudo copiar','err')}}});
+ mailSave});
 document.addEventListener('change',e=>{const el=e.target,d=el.dataset;
  if(d.gmb){const[k,f]=d.gmb.split('.');mailCfg().banks[k][f]=f==='on'?el.checked:el.value;save('settings');return}
- if(d.gm){const[i,f]=d.gm.split('.'),r=MAIL.rows[+i];if(!r)return;r[f]=f==='on'?el.checked:el.value;
+ if(d.gm){const[i,f]=d.gm.split('.'),r=MAIL.rows[+i];if(!r)return;r[f]=f==='on'?el.checked:f==='amount'?Math.round(num(el.value))||0:el.value;if(f==='amount'&&r.amount>0)r.on=true;
   if(f==='type'){r.on=el.value!=='omitir';if(el.value==='transfer'&&!r.to)r.to=S.fin.accounts.find(a=>a.id!==r.acc)?.id||'';if(['gasto','ingreso'].includes(el.value)){const ok=S.fin.categories.some(c=>c.id===r.cat&&c.type===el.value);if(!ok)r.cat=BK.guessCat(r.desc+' '+r.counterpart,el.value)}}
   if(f!=='desc')mailReview()}});
 
