@@ -299,34 +299,40 @@ const shiftById=id=>S.shifts.find(s=>s.id===id);
 const zeroH=()=>({ord_day:0,rec_night:0,ext_day:0,ext_night:0,dom_day:0,dom_night:0,ext_dom_day:0,ext_dom_night:0});
 
 /* ===================== 5. CÁLCULO MINUTO A MINUTO ===================== */
-function walk(dt,n,start,len,opt,res){ // recorre minutos desde start (relativo a dt)
+function walk(dt,n,start,len,opt,res){ // recorre minutos desde start (relativo a dt); guarda cada minuto en su día calendario
  const hc={},nc={},ne=nightEndFor(n);let worked=opt.worked||0;
- for(let o=0;o<len;o++){const off=o+(opt.from||0);
-  if(opt.brk&&off>=opt.bS&&off<opt.bE){push(res,'break');continue}
-  const abs=start+off,dOff=Math.floor(abs/1440),t=((abs%1440)+1440)%1440;
+ for(let o=0;o<len;o++){const off=o+(opt.from||0),abs=start+off,dOff=Math.floor(abs/1440),t=((abs%1440)+1440)%1440;
+  if(opt.brk&&off>=opt.bS&&off<opt.bE){push(res,'break',dOff);continue}
   if(!(dOff in hc)){const d2=addD(dt,dOff);hc[dOff]=isHol(d2);nc[dOff]=nightStartFor(d2,n)}
   const ns=nc[dOff],night=ne<=ns?(t<ne||t>=ns):(t>=ns&&t<ne),hol=hc[dOff];
   const forced=opt.forced||(opt.gross!==undefined&&(off<0||off>=opt.gross)),extra=forced||worked>=opt.limit;
   const cat=hol?(extra?(night?'ext_dom_night':'ext_dom_day'):(night?'dom_night':'dom_day')):(extra?(night?'ext_night':'ext_day'):(night?'rec_night':'ord_day'));
-  res.hours[cat]+=1/60;if(!forced)worked++;push(res,cat)}
+  res.hours[cat]+=1/60;dayPart(res,dOff).hours[cat]+=1/60;dayPart(res,dOff).mins++;if(!forced)worked++;push(res,cat,dOff)}
  return worked}
-function push(res,c){const l=res.segments.at(-1);if(l&&l.type===c)l.mins++;else res.segments.push({type:c,mins:1})}
+function dayPart(res,k){const b=res.byDay||(res.byDay={});return b[k]||(b[k]={hours:zeroH(),segments:[],mins:0})}
+function push(res,c,k=0){for(const tg of[res,dayPart(res,k)]){const l=tg.segments.at(-1);if(l&&l.type===c)l.mins++;else tg.segments.push({type:c,mins:1})}}
 function simulate(dt,entry,n){const res={netHours:0,worked:false,transport:false,hours:zeroH(),segments:[]};
  const sh=entry&&shiftById(entry.shiftId);if(!sh||sh.type==='off')return res;if(sh.type==='paid_leave'){res.worked=true;return res}
  const s=pt(entry.start),e=pt(entry.end);let E=e<=s?e+1440:e;const gross=E-s;if(!gross)return res;
- const brk=Math.min(gross,Math.max(0,+entry.breakMins||0)),bS=Math.floor((gross-brk)/2),bE=bS+brk,mx=(+S.settings.maxExtra||16)*60;
+ const brk=Math.min(gross,Math.max(0,+entry.breakMins||0)),pre=1440-s,bS=s+gross>1440&&pre>=brk?Math.floor((pre-brk)/2):Math.floor((gross-brk)/2),bE=bS+brk,mx=(+S.settings.maxExtra||16)*60;
  let early=0,late=0;if(entry.rin){const v=(s-pt(entry.rin)+1440)%1440;if(v>0&&v<=mx)early=v}if(entry.rout){const v=(pt(entry.rout)-e+1440)%1440;if(v>0&&v<=mx)late=v}
  const rule=S.settings.dailyRule,limit=rule==='none'?Infinity:rule==='strict'?Math.round(n.weekly/6*60):480;
  walk(dt,n,s,gross+early+late,{from:-early,gross,brk,bS,bE,limit},res);
  res.netHours=(gross-brk+early+late)/60;res.worked=res.transport=true;res.early=early;res.late=late;return res}
 function value(res,n){const H=n.base/n.divisor;let sur=0,ext=0;concepts(n).forEach(c=>{const v=res.hours[c.key]*H*c.factor;if(c.cat==='sur')sur+=v;else ext+=v});res.sur=sur;res.ext=ext;res.total=sur+ext;return res}
 
+function prevNight(y,m){const dt=new Date(y,m-1,0),en=entryAt(dt),sh=en&&shiftById(en.shiftId);if(!sh||sh.type!=='work')return null;
+ const r=simulate(dt,en,getNorm(dt.getFullYear(),dt.getMonth()+1)),p=r.byDay?.[1];return p&&p.mins?{dt,sh,hours:p.mins/60}:null}
 function daysCalc(y,m,from,to){const n=getNorm(y,m),mo=month(y,m),agg=zeroH(),rows=[];let worked=0,trans=0,net=0,entries=0,firstHalf=0;
- for(let d=from;d<=to;d++){const dt=new Date(y,m-1,d),en=mo.days[d],carry=d===1&&mo.carry;if(!en&&!carry)continue;
-  const sim=simulate(dt,en,n);
-  if(carry){const c={hours:zeroH(),segments:[]};walk(dt,n,0,nightEndFor(n),{limit:Infinity,forced:false},c);for(const k in c.hours)sim.hours[k]+=c.hours[k];sim.segments=[...c.segments,...sim.segments];sim.netHours+=nightEndFor(n)/60;sim.carry=true}
+ const memo={},simAt=k=>{if(k in memo)return memo[k];const dt=new Date(y,m-1,k),en=entryAt(dt);return memo[k]=en?simulate(dt,en,n):null};
+ for(let d=from;d<=to;d++){const dt=new Date(y,m-1,d),en=mo.days[d],own=simAt(d);
+  // cada día suma lo trabajado en su fecha: su turno y la madrugada del turno noche del día anterior
+  const sim={netHours:0,worked:!!own?.worked,transport:!!own?.transport,hours:zeroH(),segments:[]};
+  for(const o of[2,1,0,-1]){const p=simAt(d-o)?.byDay?.[o];if(!p)continue;for(const k in sim.hours)sim.hours[k]+=p.hours[k];sim.segments.push(...p.segments);sim.netHours+=p.mins/60;if(o>0)sim.carry=true}
+  if(d===1&&mo.carry&&!simAt(0)){const c={hours:zeroH(),segments:[]};walk(dt,n,0,nightEndFor(n),{limit:Infinity,forced:false},c);for(const k in c.hours)sim.hours[k]+=c.hours[k];sim.segments=[...c.segments,...sim.segments];sim.netHours+=nightEndFor(n)/60;sim.carry=true}
+  if(!en&&!sim.netHours)continue;
   value(sim,n);if(en)entries++;if(sim.worked)worked++;if(sim.transport)trans++;net+=sim.netHours;for(const k in agg)agg[k]+=sim.hours[k];if(d<=15)firstHalf+=sim.total;
-  rows.push({d,dt,en,sh:en&&shiftById(en.shiftId),sim,hol:holName(dt)})}
+  rows.push({d,dt,en,sh:en&&shiftById(en.shiftId),sim,shift:own,hol:holName(dt)})}
  const H=n.base/n.divisor;let sur=0,ext=0,xh=0;const cb=concepts(n).map(c=>{const hrs=agg[c.key],unit=H*c.factor,sub=hrs*unit;if(c.cat==='sur')sur+=sub;else ext+=sub;xh+=hrs;return{...c,hours:hrs,unit,sub}});
  return{n,H,agg,rows,worked,trans,net,entries,firstHalf,cb,sur,ext,total:sur+ext,xh}}
 
@@ -335,7 +341,7 @@ function summary(y,m,period='all'){const st=S.settings,n=getNorm(y,m),last=dim(y
  let py=y,pm=m-1;if(!pm){pm=12;py--}
  const vencido=st.settle==='vencido'&&period==='all',SU=vencido?daysCalc(py,pm,1,dim(py,pm)):D;
  const full=period==='all'?30:15;let baseDays;
- if(st.baseMode==='full')baseDays=full;else{const c=D.entries+(D.rows.some(r=>!r.en)?1:0);baseDays=!c?0:(period==='all'&&c>=28)||(period!=='all'&&c>=14)?full:Math.min(full,c)}
+ if(st.baseMode==='full')baseDays=full;else baseDays=Object.keys(month(y,m).days).length||month(y,m).carry||prevNight(y,m)?full:0 // días sin turno = descanso remunerado
  const baseProp=n.base/30*baseDays,eligible=st.includeTransport&&n.base>0&&n.base<=n.smlmv*2,tDays=baseDays===full?full:D.trans,transport=eligible?n.aux/30*tDays:0;
  const mo=month(y,m),inAll=period==='all',ingLey=inAll?mo.ing.filter(i=>i.ley).reduce((a,i)=>a+(+i.value||0),0):0,ingNo=inAll?mo.ing.filter(i=>!i.ley).reduce((a,i)=>a+(+i.value||0),0):0,egr=inAll?mo.egr.reduce((a,i)=>a+(+i.value||0),0):0;
  const ibc=baseProp+SU.total+ingLey,dev=ibc+transport+ingNo,salud=st.includeDed?ibc*st.salud/100:0,fsp=st.includeDed&&ibc>4*n.smlmv?ibc*st.fsp/100:0,ded=salud+fsp,neto=dev-ded-egr;
@@ -387,7 +393,7 @@ function calGrid(s){const{Y,M}=UI,mo=month(Y,M),ws=S.settings.weekStart,first=(n
  for(let d=1;d<=last;d++){const dt=new Date(Y,M-1,d),en=mo.days[d],hn=holName(dt),hol=isHol(dt),r=byDay[d],sh=en&&shiftById(en.shiftId);
   const out=(UI.period==='q1'&&d>15)||(UI.period==='q2'&&d<16);
   h+=`<div class="cell ${hol?'hol':''} ${out?'out':''} ${keyOf(dt)===tk?'today':''}" data-day="${d}"><div><div class="ctop"><span class="cday">${d}</span><span class="dots">${en?.rin?'<span class="dot" style="background:var(--success)"></span>':''}${en?.rout?'<span class="dot" style="background:var(--gold)"></span>':''}<button class="cedit" data-a="editDay" data-v="${d}" aria-label="Editar día ${d}">✏️</button></span></div>${hn?`<div class="hlab" title="${esc(hn)}">${esc(hn)}</div>`:''}</div>
-   ${sh?`<div><div class="spill c-${esc(sh.color)}"><span>${esc(sh.code)}</span><span class="stime">${sh.type==='work'?esc(en.start)+'-'+esc(en.end):''}</span></div><div class="cmoney"><span>${r&&r.sim.total>0?'+'+fmt(r.sim.total):''}</span>${en.note?'<span title="'+esc(en.note)+'">📝</span>':''}${d===1&&mo.carry?'<span title="Continuidad nocturna">🌙</span>':''}</div></div>`:(r&&r.sim.total>0?`<div class="cmoney"><span>+${fmt(r.sim.total)}</span><span>🌙</span></div>`:'')}</div>`}
+   ${sh?`<div><div class="spill c-${esc(sh.color)}"><span>${esc(sh.code)}</span><span class="stime">${sh.type==='work'?esc(en.start)+'-'+esc(en.end):''}</span></div><div class="cmoney"><span>${r&&r.sim.total>0?'+'+fmt(r.sim.total):''}</span>${en.note?'<span title="'+esc(en.note)+'">📝</span>':''}${r?.sim.carry?'<span title="Madrugada del turno noche anterior">🌙</span>':''}</div></div>`:(r&&r.sim.total>0?`<div class="cmoney"><span>+${fmt(r.sim.total)}</span><span>🌙</span></div>`:'')}</div>`}
  const tail=(7-((first+last)%7))%7;for(let i=0;i<tail;i++)h+='<div class="cell empty"></div>';return h+'</div>'}
 
 function logTable(s){const rows=s.D.rows;if(!rows.length)return'<p class="empty">No hay turnos en el periodo. Toca el calendario para asignarlos.</p>';
@@ -399,6 +405,9 @@ function logTable(s){const rows=s.D.rows;if(!rows.length)return'<p class="empty"
   <td class="num" style="font-weight:800">${r.sim.netHours.toFixed(2)}</td><td class="num">${h.rec_night.toFixed(2)}</td><td class="num">${(h.ext_day+h.ext_night+h.ext_dom_day+h.ext_dom_night).toFixed(2)}</td><td class="num">${(h.dom_day+h.dom_night).toFixed(2)}</td>
   <td class="num ${r.sim.total>0?'te':'mute'}" style="font-weight:800">${fmt(r.sim.total)}</td><td><button class="btn" data-a="editDay" data-v="${r.d}" aria-label="Editar">✏️</button></td></tr>`}).join('')}</tbody></table></div>`}
 
+function carryBox(y,m){const pn=prevNight(y,m),mo=month(y,m),pm=MES[new Date(y,m-1,0).getMonth()];
+ if(pn)return`<p class="mute" style="margin:.5rem 0">🌙 El mes anterior terminó en turno noche (${esc(pn.sh.code)} del ${pn.dt.getDate()} de ${pm}): sus ${pn.hours.toFixed(2)}h de madrugada se suman al día 1 con recargo.</p>`;
+ return`<label class="tog"><span>🌙 ${pm} terminó en turno noche: el día 1 trabajé de 00:00 a ${pad(Math.floor(nightEndFor(getNorm(y,m))/60))}:00</span><input type="checkbox" data-a="carry" ${mo.carry?'checked':''}></label>`}
 function rightCol(s){const st=S.settings,mo=month(UI.Y,UI.M),pl={all:'Mes completo',q1:'1ª quincena (1 – 15)',q2:`2ª quincena (16 – ${s.to})`};
  const items=(arr,k)=>arr.map((it,i)=>`<div class="ibox"><input class="lz" value="${esc(it.name)}" data-ed="${k}.${i}.name" aria-label="Nombre"><input inputmode="decimal" value="${it.value||''}" placeholder="0" data-ed="${k}.${i}.value" aria-label="Valor">
    ${k==='ing'?`<label class="chip c-slate" title="Constitutivo de salario: suma al IBC de salud y pensión"><input type="checkbox" data-ed="ing.${i}.ley" ${it.ley?'checked':''}>Ley</label>`:''}<button class="btn" data-a="itDel" data-v="${k}.${i}" aria-label="Eliminar">✕</button></div>`).join('');
@@ -410,7 +419,7 @@ function rightCol(s){const st=S.settings,mo=month(UI.Y,UI.M),pl={all:'Mes comple
  ${UI.period==='all'&&st.payMode==='quincenal'?`<div class="card"><div class="cb"><div class="q"><div><small>Quincena 1 · día 15</small><strong>${fmt(s.q1)}</strong></div><div><small>Quincena 2 · fin de mes</small><strong>${fmt(s.q2)}</strong></div></div>
   <p class="mute" style="margin-top:.5rem">Recargos ${st.settle==='vencido'?'mes vencido':'del mismo mes'} · reparto configurable en Parámetros.</p></div></div>`:''}
  <div class="card"><div class="ch"><div class="ct">💰 Devengado y deducciones</div></div><div class="cb">
-  <div class="li"><span>Salario básico proporcional (${s.baseDays} días)</span><strong>${fmt(s.baseProp)}</strong></div>
+  <div class="li"><span>Salario básico (${s.baseDays} días)</span><strong>${fmt(s.baseProp)}</strong></div>
   <div class="li"><span>Recargos ordinarios (noc / dom / fest)</span><strong class="tp">${fmt(s.sur)}</strong></div>
   <div class="li"><span>Horas extras</span><strong class="te">${fmt(s.ext)}</strong></div>
   <div class="li"><span>Auxilio de transporte ${!s.eligible&&st.includeTransport?'<span class="mute">(supera 2 SMLMV)</span>':''}</span><strong>${fmt(s.transport)}</strong></div>
@@ -423,7 +432,7 @@ function rightCol(s){const st=S.settings,mo=month(UI.Y,UI.M),pl={all:'Mes comple
   <label class="tog"><span>Descontar seguridad social</span><input type="checkbox" data-b="includeDed" ${st.includeDed?'checked':''}></label></div></div>
  <div class="card"><div class="ch"><div><div class="ct">🧾 Ajustes de ${MES[UI.M-1]}</div><div class="cs">Salario del mes, bonos, descuentos y continuidad nocturna</div></div></div><div class="cb">
   <label class="f">Salario de este mes (vacío = el de Parámetros). Admite operaciones: 2500000+300000</label><input id="moSal" inputmode="decimal" value="${mo.salary||''}" placeholder="${dots(getNorm(UI.Y,UI.M).base)}">
-  <label class="tog"><span>🌙 Continuidad nocturna: el día 1 vienes de la noche anterior</span><input type="checkbox" data-a="carry" ${mo.carry?'checked':''}></label>
+  ${carryBox(UI.Y,UI.M)}
   <label class="f">Ingresos extra</label>${items(mo.ing,'ing')||'<p class="mute">Bonos, comisiones, auxilios…</p>'}<button class="btn" data-a="itAdd" data-v="ing">+ Ingreso</button>
   <label class="f">Egresos extra</label>${items(mo.egr,'egr')||'<p class="mute">Préstamos, libranzas, cooperativa…</p>'}<button class="btn" data-a="itAdd" data-v="egr">+ Egreso</button></div></div>
  <div class="card"><div class="ch"><div><div class="ct">📑 Los 7 conceptos legales</div><div class="cs">Factores aplicados sobre el valor hora ordinaria${s.vencido?' · turnos de '+MES[s.pm-1]:''}</div></div><button class="btn" data-a="calcInfo">¿Cómo se calcula?</button></div>
@@ -444,8 +453,8 @@ function dayModal(d,draft){const{Y,M}=UI,dt=new Date(Y,M-1,d),mo=month(Y,M),ex=m
   <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;${work?'':'opacity:.45;pointer-events:none'}"><div><label class="f">Entrada</label><input type="time" id="dA" value="${esc(c.start)}"></div><div><label class="f">Salida</label><input type="time" id="dB" value="${esc(c.end)}"></div><div><label class="f">Descanso (min)</label><input type="number" id="dK" min="0" max="480" step="5" value="${+c.breakMins||0}"></div></div>
   ${work?`<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem"><div><label class="f" style="color:var(--success)">Entrada real (antes)</label><input type="time" id="dI" value="${esc(c.rin||'')}"></div><div><label class="f" style="color:var(--gold)">Salida real (después)</label><input type="time" id="dO" value="${esc(c.rout||'')}"></div></div><p class="mute" style="margin-top:.3rem">El tiempo antes de la entrada o después de la salida del turno se paga como hora extra.</p>`:''}
   <label class="tog"><span>Marcar como domingo / festivo / descanso obligatorio</span><input type="checkbox" id="dH" ${c.forceHoliday?'checked':''}></label>
-  <label class="f">Nota</label><input id="dN" value="${esc(c.note||'')}" placeholder="Ej: doblaje de turno, cubrimiento…">
-  <div class="card" style="margin:.8rem 0 0;background:var(--bg-surface-2)"><div class="cb"><div class="row sb"><b>Resumen del día · ${sim.netHours.toFixed(2)}h</b><b class="te">${fmt(sim.total)}</b></div>
+  <label class="f">Nota</label><input id="dN" value="${esc(c.note||'')}" placeholder="Ej: doblaje de turno, cubrimiento…">${d===1?carryBox(Y,M):''}
+  <div class="card" style="margin:.8rem 0 0;background:var(--bg-surface-2)"><div class="cb"><div class="row sb"><b>Resumen del turno · ${sim.netHours.toFixed(2)}h</b><b class="te">${fmt(sim.total)}</b></div>${sim.byDay?.[1]?.mins?`<p class="mute">${(sim.byDay[1].mins/60).toFixed(2)}h de este turno son de madrugada del día ${addD(dt,1).getDate()} y se liquidan en ese día.</p>`:''}
    <div class="segbar" style="width:100%;margin:.5rem 0">${sim.segments.map(x=>`<div style="width:${x.mins/Math.max(1,sim.segments.reduce((a,b)=>a+b.mins,0))*100}%;background:${SEGC[x.type]}"></div>`).join('')}</div>
    ${concepts(n).filter(k=>sim.hours[k.key]>0).map(k=>`<div class="li"><span><span class="dot" style="background:${k.dot}"></span> ${k.name}</span><b>${sim.hours[k.key].toFixed(2)}h</b></div>`).join('')||'<p class="mute">Sin recargos ni extras.</p>'}</div></div>
   <div class="mf"><button class="btn br" data-a="dayDel" data-v="${d}">Borrar día</button><div class="row"><button class="btn" data-a="close">Cancelar</button><button class="btn bp" data-a="daySave" data-v="${d}">Guardar cambios</button></div></div>`);
@@ -467,7 +476,7 @@ function calcInfo(){const n=getNorm(UI.Y,UI.M),st=S.settings;openM(`<h3>¿Cómo 
  <div class="li"><span>Umbral para horas extra</span><b>${st.dailyRule==='none'?'Solo entrada/salida real':st.dailyRule==='strict'?(n.weekly/6).toFixed(2)+'h diarias':'8h diarias'}</b></div>
  <div class="li"><span>Pago dominical</span><b>${st.sundayPay==='full'?'Hora completa + recargo':'Solo recargo'}</b></div>
  ${concepts(n).map(c=>`<div class="li"><span><span class="dot" style="background:${c.dot}"></span> ${c.name}</span><b>${c.factor.toFixed(2)}x · ${fmt(n.base/n.divisor*c.factor)}</b></div>`).join('')}
- <p class="mute" style="margin-top:.6rem">Cada minuto del turno se clasifica según sea diurno o nocturno, ordinario o festivo, y dentro o fuera de la jornada. El descanso se descuenta en la mitad del turno. Los turnos que cruzan la medianoche toman el festivo del día siguiente.</p>
+ <p class="mute" style="margin-top:.6rem">Cada minuto del turno se clasifica según sea diurno o nocturno, ordinario o festivo, y dentro o fuera de la jornada. El descanso se descuenta en la mitad del turno; en turnos de noche, antes de la medianoche. Las horas después de la medianoche se liquidan en el día en que se trabajan (con su recargo nocturno y, si aplica, festivo), aunque sea en el mes siguiente. Los días sin turno cuentan como descanso.</p>
  <div class="mf"><span></span><button class="btn bp" data-a="close">Entendido</button></div>`)}
 
 /* ===================== 9. ROTACIONES Y OPERACIONES DE MES ===================== */
@@ -575,7 +584,7 @@ function vCfg(){const st=S.settings,n=getNorm(UI.Y,UI.M),Y=UI.Y;
   ${seg('salaryMode',[['custom','Salario personalizado'],['smlmv','SMLMV oficial de cada año']])}
   ${st.salaryMode==='custom'?`<label class="f">Salario base mensual (COP)</label><input data-n="customSalary" inputmode="decimal" value="${dots(st.customSalary)}"><label class="f">Incremento anual desde 2027 (%)</label><input data-n="growth" inputmode="decimal" value="${st.growth}">`:''}
   <div class="kv" style="margin-top:.8rem"><span>SMLMV proyectado 2027</span><input data-n="proj27.smlmv" inputmode="decimal" value="${dots(st.proj27.smlmv)}"></div><div class="kv"><span>Aux. transporte 2027</span><input data-n="proj27.aux" inputmode="decimal" value="${dots(st.proj27.aux)}"></div>
-  <label class="f">Días de salario básico</label>${seg('baseMode',[['proportional','Proporcional a días programados'],['full','Siempre mes completo']])}</div></div>
+  <label class="f">Días de salario básico</label>${seg('baseMode',[['proportional','Mes con turnos (días sin turno = descanso)'],['full','Siempre mes completo']])}</div></div>
  <div class="card"><div class="ch"><div><div class="ct">⏱️ Jornada y pago dominical</div><div class="cs">Reglas para horas extra y festivos</div></div></div><div class="cb">
   <label class="f">Umbral diario para horas extra</label>${seg('dailyRule',[['flexible','Después de 8h'],['strict','Jornada semanal ÷ 6'],['none','Solo entrada/salida real']])}
   <label class="f">Pago en domingo / festivo</label>${seg('sundayPay',[['surcharge','Solo recargo (0,9x)'],['full','Hora completa + recargo (1,9x)']])}
@@ -632,7 +641,7 @@ function icsExport(){const s=summary(UI.Y,UI.M,UI.period);if(!s.D.rows.length){t
  s.D.rows.filter(r=>r.en).forEach(r=>{const y=r.dt.getFullYear(),m=pad(r.dt.getMonth()+1),d=pad(r.dt.getDate()),uidv=`UID:mf-${y}${m}${d}-${r.sh.code}@manejo-finanzas`;
   if(r.sh.type!=='work'){L.push('BEGIN:VEVENT',uidv,'DTSTAMP:'+st,`DTSTART;VALUE=DATE:${y}${m}${d}`,`SUMMARY:Turno ${r.sh.code} - ${r.sh.name}`,'END:VEVENT');return}
   const ed=pt(r.en.end)<=pt(r.en.start)?addD(r.dt,1):r.dt,f=t=>t.replace(':','')+'00';
-  L.push('BEGIN:VEVENT',uidv,'DTSTAMP:'+st,`DTSTART:${y}${m}${d}T${f(r.en.start)}`,`DTEND:${keyOf(ed).replace(/-/g,'')}T${f(r.en.end)}`,`SUMMARY:Turno ${r.sh.code} (${r.en.start}-${r.en.end})`,`DESCRIPTION:Horas ${r.sim.netHours.toFixed(2)} | Recargos/extras ${fmt(r.sim.total)}`,'END:VEVENT')});
+  L.push('BEGIN:VEVENT',uidv,'DTSTAMP:'+st,`DTSTART:${y}${m}${d}T${f(r.en.start)}`,`DTEND:${keyOf(ed).replace(/-/g,'')}T${f(r.en.end)}`,`SUMMARY:Turno ${r.sh.code} (${r.en.start}-${r.en.end})`,`DESCRIPTION:Horas ${(r.shift||r.sim).netHours.toFixed(2)}`,'END:VEVENT')});
  L.push('END:VCALENDAR');dl(`Turnos_${MES[UI.M-1]}_${UI.Y}.ics`,new Blob([L.join('\r\n')],{type:'text/calendar'}))}
 function detect(sum,st){const u=(sum||'').toUpperCase();if(/\b12N\b|12H NOCHE/.test(u))return'12N';if(/\b12D\b|12H D[IÍ]A/.test(u))return'12D';if(/\bADM\b|ADMINISTRATIVO|OFICINA/.test(u))return'ADM';if(/\bLIB\b|LIBRE|DESCANSO/.test(u))return'LIB';if(/\bINC\b|INCAPACIDAD|PERMISO|VACACIONES/.test(u))return'INC';
  const own=S.shifts.find(s=>new RegExp('\\b'+s.code.replace(/[^\wÑ]/g,'')+'\\b').test(u));if(own)return own.id;if(/NOCHE|NOCTURNO/.test(u))return'N';if(/TARDE/.test(u))return'T';if(/MA[ÑN]ANA/.test(u))return'M';
