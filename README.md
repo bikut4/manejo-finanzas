@@ -17,7 +17,7 @@ Al abrirla en otro dispositivo, trae lo más reciente. Si dos dispositivos cambi
 
 ## Instalar en cada dispositivo
 
-1. Abre `https://TU-USUARIO.github.io/manejo-finanzas/`.
+1. Abre `https://bikut4.github.io/manejo-finanzas/`.
 2. **iPhone:** Safari → Compartir → *Agregar a inicio*.
    **Android:** Chrome → menú ⋮ → *Instalar app*.
    **Computador:** ícono de instalar en la barra de direcciones de Chrome o Edge.

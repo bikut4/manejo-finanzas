@@ -27,10 +27,10 @@ async function setup() {
   const a = new Alert();
   a.title = 'Configurar widget';
   a.message = 'El token solo se guarda en el llavero de este iPhone.';
-  a.addTextField('Usuario de GitHub', old.owner || '');
+  a.addTextField('Usuario de GitHub', old.owner || 'bikut4');
   a.addTextField('Repositorio de datos', old.repo || 'manejo-finanzas-datos');
   a.addSecureTextField('Token (github_pat_…)', old.token || '');
-  a.addTextField('Dirección de la app', old.app || 'https://USUARIO.github.io/manejo-finanzas/');
+  a.addTextField('Dirección de la app', old.app || 'https://bikut4.github.io/manejo-finanzas/');
   a.addAction('Guardar');
   a.addCancelAction('Cancelar');
   if (await a.presentAlert() === -1) return null;
