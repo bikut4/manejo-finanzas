@@ -244,15 +244,15 @@ function applyTheme(){
 
 /* ===================== 2. ESTADO Y PERSISTENCIA ===================== */
 const DEF_SHIFTS=[
- {id:'M',code:'M',name:'Mañana',start:'06:00',end:'14:00',breakMins:30,color:'sky',type:'work'},
- {id:'T',code:'T',name:'Tarde',start:'14:00',end:'22:00',breakMins:30,color:'amber',type:'work'},
- {id:'N',code:'N',name:'Noche',start:'22:00',end:'06:00',breakMins:30,color:'indigo',type:'work'},
+ {id:'M',code:'M',name:'Mañana',start:'06:00',end:'14:00',breakMins:0,color:'sky',type:'work'},
+ {id:'T',code:'T',name:'Tarde',start:'14:00',end:'22:00',breakMins:0,color:'amber',type:'work'},
+ {id:'N',code:'N',name:'Noche',start:'22:00',end:'06:00',breakMins:0,color:'indigo',type:'work'},
  {id:'ADM',code:'ADM',name:'Administrativo',start:'08:00',end:'17:00',breakMins:60,color:'emerald',type:'work'},
  {id:'12D',code:'12D',name:'12h Día',start:'06:00',end:'18:00',breakMins:45,color:'cyan',type:'work'},
  {id:'12N',code:'12N',name:'12h Noche',start:'18:00',end:'06:00',breakMins:45,color:'purple',type:'work'},
  {id:'LIB',code:'LIB',name:'Libre / Descanso',start:'00:00',end:'00:00',breakMins:0,color:'slate',type:'off'},
  {id:'INC',code:'INC',name:'Incapacidad / Permiso',start:'00:00',end:'00:00',breakMins:0,color:'rose',type:'paid_leave'}];
-const DEF_SET={salaryMode:'custom',customSalary:2200000,growth:0,proj27:{smlmv:1890000,aux:269000},dailyRule:'flexible',sundayPay:'surcharge',baseMode:'proportional',maxExtra:16,
+const DEF_SET={salaryMode:'custom',customSalary:2200000,growth:0,proj27:{smlmv:1890000,aux:269000},dailyRule:'flexible',sundayPay:'full',baseMode:'proportional',maxExtra:16,
  includeTransport:true,includeDed:true,salud:8,fsp:1,payMode:'quincenal',q1Pct:50,settle:'mismo',mismoStrat:'quincenal',settleTarget:'q30',egrTarget:'repartido',
  normMode:'auto',manual:{weekly:42,sunday:90,night:35,exD:25,exN:75,nightStart:'19:00',nightEnd:'06:00'},festAdd:[],festDel:[],weekStart:1,
  theme:{preset:'lavanda',vars:{...THEMES.lavanda.v}},budget:0};
@@ -263,7 +263,7 @@ let S={settings:structuredClone(DEF_SET),shifts:structuredClone(DEF_SHIFTS),mont
 const NOW=new Date();
 const UI={view:'ini',Y:NOW.getFullYear(),M:NOW.getMonth()+1,tool:'M',period:'all',painting:false,lastPaint:null,undo:[],rotOpen:false,logOpen:true,anaYear:NOW.getFullYear(),anaSem:'all',sim:null,finF:'todos',ics:[]};
 const mk=(y,m)=>`${y}-${pad(m)}`;
-function month(y,m,create){const k=mk(y,m);let mo=S.months[k];if(!mo){mo={days:{},carry:false,salary:null,ing:[],egr:[]};if(create)S.months[k]=mo}return mo}
+function month(y,m,create){const k=mk(y,m);let mo=S.months[k];if(!mo){mo={days:{},carry:false,salary:null,ing:[],egr:[],v:2};if(create)S.months[k]=mo}return mo}
 const entryAt=dt=>S.months[mk(dt.getFullYear(),dt.getMonth()+1)]?.days[dt.getDate()];
 const movs=y=>S.mv[y]||(S.mv[y]=[]);
 const LS='mf:';let db=null,dbBase=null;const timers={};
@@ -360,7 +360,7 @@ function summary(y,m,period='all'){const st=S.settings,n=getNorm(y,m),last=dim(y
  if(st.baseMode==='full')baseDays=full;else baseDays=Object.keys(month(y,m).days).length||month(y,m).carry||prevNight(y,m)?full:0 // días sin turno = descanso remunerado
  const baseProp=n.base/30*baseDays,eligible=st.includeTransport&&n.base>0&&n.base<=n.smlmv*2,tDays=baseDays===full?full:D.trans,transport=eligible?n.aux/30*tDays:0;
  const mo=month(y,m),inAll=period==='all',ingLey=inAll?mo.ing.filter(i=>i.ley).reduce((a,i)=>a+(+i.value||0),0):0,ingNo=inAll?mo.ing.filter(i=>!i.ley).reduce((a,i)=>a+(+i.value||0),0):0,egr=inAll?mo.egr.reduce((a,i)=>a+(+i.value||0),0):0;
- const ibc=baseProp+SU.total+ingLey,dev=ibc+transport+ingNo,salud=st.includeDed?ibc*st.salud/100:0,fsp=st.includeDed&&ibc>4*n.smlmv?ibc*st.fsp/100:0,ded=salud+fsp,neto=dev-ded-egr;
+ const ibc=baseProp+SU.total+ingLey,dev=ibc+transport+ingNo,salud=st.includeDed?ibc*st.salud/100:0,fsp=st.includeDed&&ibc>4*SU.n.smlmv?ibc*st.fsp/100:0,ded=salud+fsp,neto=dev-ded-egr;
  let q1=0,q2=neto;if(inAll&&st.payMode==='quincenal'){const p=st.q1Pct/100;q1=(baseProp+transport)*p;
   if(!vencido){if(st.mismoStrat==='quincenal')q1+=D.firstHalf}else if(st.settleTarget==='q15')q1+=SU.total;else if(st.settleTarget==='repartido')q1+=SU.total*p;
   const e=ded+egr;if(st.egrTarget==='q15')q1-=e;else if(st.egrTarget==='repartido')q1-=e*p;q2=neto-q1}
@@ -369,7 +369,13 @@ function summary(y,m,period='all'){const st=S.settings,n=getNorm(y,m),last=dim(y
 /* ===================== 6. RENDER GENERAL ===================== */
 const VIEWS=[['ini','🏠 Inicio'],['cal','📅 Turnos'],['fin','💳 Finanzas'],['ana','📊 Análisis'],['cfg','⚙️ Ajustes']];
 const HASH={ini:'inicio',cal:'turnos',fin:'finanzas',ana:'analisis',cfg:'ajustes'};
-function render(){$('#tabs').innerHTML=VIEWS.map(([k,l])=>`<button class="tab ${UI.view===k?'on':''}" data-a="view" data-v="${k}">${l}</button>`).join('');
+// Ajuste único (dic 2026): turnos de 8 h sin descanso y domingo/festivo como hora completa + recargo,
+// igual que la app de recargos de referencia. Solo cambia valores que seguían en el antiguo predeterminado.
+const OLD8={M:'06:00-14:00',T:'14:00-22:00',N:'22:00-06:00'};
+function migrate(){if(UI.sim)return;const st=S.settings;
+ if((st.v||0)<2){if(st.sundayPay==='surcharge')st.sundayPay='full';S.shifts.forEach(x=>{if(OLD8[x.id]===x.start+'-'+x.end&&+x.breakMins===30)x.breakMins=0});st.v=2;save('settings')}
+ for(const k in S.months){const mo=S.months[k];if(!mo||(mo.v||0)>=2)continue;for(const d in mo.days){const e=mo.days[d];if(OLD8[e.shiftId]===e.start+'-'+e.end&&+e.breakMins===30)e.breakMins=0}mo.v=2;save('m-'+k)}}
+function render(){migrate();$('#tabs').innerHTML=VIEWS.map(([k,l])=>`<button class="tab ${UI.view===k?'on':''}" data-a="view" data-v="${k}">${l}</button>`).join('');
  $('#hdrNorm').textContent=getNorm(UI.Y,UI.M).code;$('#simBar').style.display=UI.sim?'block':'none';
  document.body.classList.toggle('wmode',UI.wmode===true);$('#main').innerHTML=UI.wmode?vIni(true):({ini:vIni,cal:vCal,ana:vAna,fin:vFin,cfg:vCfg})[UI.view]();try{const h='#'+(UI.wmode?'widget':HASH[UI.view]);if(location.hash!==h)history.replaceState(null,'',h)}catch{}if(UI.view==='ana')drawChart()}
 
