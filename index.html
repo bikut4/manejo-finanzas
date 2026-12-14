@@ -194,6 +194,7 @@ body.light .code{background:rgba(255,255,255,.9);color:#0f172a}
 <div id="toasts"></div>
 <input type="file" id="fJson" accept=".json,application/json" hidden>
 <input type="file" id="fIcs" accept=".ics,text/calendar" multiple hidden>
+<input type="file" id="fImp" accept=".xlsx,.xls,.ods,.csv,.tsv,.txt,.ics,text/csv,text/calendar,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" multiple hidden>
 
 <script src="bancos.js"></script>
 <script>
@@ -383,7 +384,7 @@ function vCal(){const{Y,M}=UI,s=summary(Y,M,UI.period),n=s.n,st=S.settings;
   <div class="row"><div class="seg"><button class="${st.normMode==='auto'?'on':''}" data-a="set" data-k="normMode" data-v="auto">Norma automática</button><button class="${st.normMode==='manual'?'on':''}" data-a="set" data-k="normMode" data-v="manual">Ajuste manual</button></div>${st.normMode==='manual'?'<button class="btn" data-a="view" data-v="cfg">Editar tarifas</button>':''}</div></div>
  <div class="lay"><div>
   <div class="card"><div class="ch"><div><div class="ct">🎨 Paleta de turnos y herramientas</div><div class="cs">Toca o arrastra sobre el calendario para pintar · ✏️ para editar el día · teclas 1–9 · Ctrl+Z deshace</div></div>
-   <div class="row"><button class="btn" data-a="undo" ${UI.undo.length?'':'disabled'}>↩️ Deshacer</button><button class="btn bb" data-a="shiftEdit" data-v="">+ Crear turno</button><button class="btn bo" data-a="rot">🔄 Rotación automática</button></div></div>
+   <div class="row"><button class="btn" data-a="undo" ${UI.undo.length?'':'disabled'}>↩️ Deshacer</button><button class="btn bb" data-a="shiftEdit" data-v="">+ Crear turno</button><button class="btn bo" data-a="rot">🔄 Rotación automática</button><button class="btn bg" data-a="imp">📥 Importar turnos</button></div></div>
    <div class="cb"><div class="row">${pal}</div>
    ${UI.rotOpen?`<div class="drawer"><div class="row sb" style="margin-bottom:.5rem"><b style="font-size:.8rem;color:var(--gold)">Generador rápido de ciclos</b><button class="btn" data-a="rot">✕ Cerrar</button></div>
     <div class="g2" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));align-items:end;gap:.6rem"><div><label class="f">Secuencia</label><select id="rotPat">
@@ -496,7 +497,7 @@ function calcInfo(){const n=getNorm(UI.Y,UI.M),st=S.settings;openM(`<h3>¿Cómo 
 
 /* ===================== 9. ROTACIONES Y OPERACIONES DE MES ===================== */
 function pushUndo(){const k=mk(UI.Y,UI.M);UI.undo.push({k,j:JSON.stringify(S.months[k]||null)});if(UI.undo.length>30)UI.undo.shift()}
-function undo(){const u=UI.undo.pop();if(!u)return;if(u.j==='null')delete S.months[u.k];else S.months[u.k]=JSON.parse(u.j);save('m-'+u.k);render();toast('Cambio deshecho')}
+function undo(){const u=UI.undo.pop();if(!u)return;(u.multi||[u]).forEach(x=>{S.months[x.k]=x.j==='null'?{days:{},carry:false,salary:null,ing:[],egr:[]}:JSON.parse(x.j);save('m-'+x.k)});render();toast('Cambio deshecho')}
 const entryFrom=s=>({shiftId:s.id,start:s.start,end:s.end,breakMins:s.breakMins,forceHoliday:false,note:''});
 function fillCycle(y,m,pat,startDay){const mo=month(y,m,true),act=shiftById(UI.tool),work=act&&act.type==='work'?act:shiftById('M')||S.shifts[0];
  const cyc={'6x2_mtn':['M','M','T','T','N','N','LIB','LIB'],'4x2_12h':['12D','12D','12N','12N','LIB','LIB'],'6x1_active':[work.id,work.id,work.id,work.id,work.id,work.id,'LIB']};let i=0;
@@ -673,6 +674,105 @@ function gcalModal(){openM(`<h3>📆 Google Calendar y otros calendarios</h3><p 
 $('#fIcs').onchange=async e=>{let all=[];for(const f of e.target.files)all=all.concat(parseIcs(await f.text()));e.target.value='';UI.ics=all;if(!all.length)toast('No se encontraron eventos en el archivo','err');else toast(`${all.length} evento(s) detectados`,'ok');gcalModal()};
 $('#fJson').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const d=JSON.parse(await f.text());if(!['manejo-finanzas','recargospro'].includes(d.app))throw 0;apply('settings',{settings:d.settings,shifts:d.shifts});apply('fin',d.fin);S.months=d.months||{};S.mv=d.mv||{};allKeys().forEach(save);applyTheme();render();toast('Datos restaurados','ok')}catch{toast('Archivo no válido','err')}};
 
+/* ===================== 13c. IMPORTAR TURNOS (EXCEL, CSV, CALENDARIO) ===================== */
+// Todo ocurre en el navegador: se lee el archivo, se muestra una vista previa y solo se guarda al confirmar.
+const IMP_REST=/^(L|LIB|LIBRE|DESCANSO|DESC|D\/L|X|-|—|OFF|FREE|REST)$/;
+const impNorm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
+// "22:00 - 06:00", "6:00am-2:00pm", "22h a 6h", "22.00–06.00"
+function impRange(t){const m=String(t||'').toLowerCase().match(/(\d{1,2})(?:[:.h](\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)?\s*(?:-|–|—|a|al|to|hasta)\s*(\d{1,2})(?:[:.h](\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)?/);if(!m)return null;
+ const h=(H,M,ap)=>{H=+H;if(ap){const p=ap[0]==='p';if(p&&H<12)H+=12;if(!p&&H===12)H=0}return H<=24&&+(M||0)<60?pad(H%24)+':'+pad(+(M||0)):null};const a=h(m[1],m[2],m[3]),b=h(m[4],m[5],m[6]);return a&&b?{start:a,end:b}:null}
+const impTime=v=>{if(typeof v==='number'&&v>=0&&v<1){const t=Math.round(v*1440);return pad(Math.floor(t/60)%24)+':'+pad(t%60)}const m=String(v??'').trim().match(/^(\d{1,2})[:.h](\d{2})\s*(am|pm|a\.m\.|p\.m\.)?/i);if(!m)return'';let H=+m[1];if(m[3]){const p=/^p/i.test(m[3]);if(p&&H<12)H+=12;if(!p&&H===12)H=0}return pad(H%24)+':'+m[2]};
+// Fecha desde texto (DD/MM/AAAA, AAAA-MM-DD…), número de serie de Excel o Date
+function impDate(v){if(v instanceof Date&&!isNaN(v))return keyOf(v);if(typeof v==='number'&&v>20000&&v<80000){const d=new Date(Math.round((v-25569)*864e5));return ymd(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate())}
+ const s=String(v??'').trim();let m=s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/),y,mo,d;if(m)[y,mo,d]=[+m[1],+m[2],+m[3]];
+ else if((m=s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/))){[d,mo,y]=[+m[1],+m[2],+m[3]];if(y<100)y+=2000;if(mo>12&&d<=12)[d,mo]=[mo,d]}
+ else if((m=s.match(/^(\d{4})(\d{2})(\d{2})$/)))[y,mo,d]=[+m[1],+m[2],+m[3]];else return null;
+ return y>=2000&&y<2100&&mo>=1&&mo<=12&&d>=1&&d<=dim(y,mo)?ymd(y,mo,d):null}
+// Convierte lo que dice el archivo en uno de tus turnos. guess=true cuando no hubo coincidencia clara.
+function impMap(text,start,end){const u=impNorm(text);if(!u&&!start)return null;
+ const off=S.shifts.find(s=>s.id==='LIB')||S.shifts.find(s=>s.type==='off');
+ if(u&&IMP_REST.test(u)&&off)return{id:off.id,guess:false};
+ const ex=u&&S.shifts.find(s=>impNorm(s.code)===u||impNorm(s.name)===u);if(ex)return{id:ex.id,guess:false};
+ if(start&&end){const w=S.shifts.find(s=>s.type==='work'&&s.start===start&&s.end===end);if(w)return{id:w.id,guess:false}}
+ if(u&&/LIBRE|DESCANSO|COMPENSATORIO/.test(u)&&off)return{id:off.id,guess:false};
+ const id=detect(text,start),kw=/NOCHE|NOCTURNO|TARDE|MA[NÑ]ANA|\bDIA\b|ADMIN|OFICINA|INCAPACIDAD|PERMISO|VACACIONES|\b12[DN]\b/.test(u)||S.shifts.some(s=>new RegExp('\\b'+impNorm(s.code).replace(/[^\w]/g,'')+'\\b').test(u));
+ return{id:shiftById(id)?id:S.shifts[0].id,guess:!kw&&!start}}
+function impItem(k,raw,start,end,note,src){const r=impMap(raw,start,end);if(!r)return null;return{k,raw:String(raw||(start?start+' - '+end:'')).slice(0,60),start:start||'',end:end||'',id:r.id,guess:r.guess,note:note||'',src}}
+
+// Tablas (Excel o CSV): busca la fila de títulos con Fecha y Turno; si no hay, usa columna A = fecha y B = turno
+function impRows(rows,src){const out=[],H=c=>impNorm(c);let hi=-1,cF=0,cT=1,cA=-1,cB=-1,cN=-1;
+ for(let i=0;i<Math.min(rows.length,15);i++){const r=rows[i].map(H),f=r.findIndex(c=>/^(FECHA|DATE|DIA|DAY)\b/.test(c)),t=r.findIndex(c=>/^(TURNO|SHIFT|HORARIO|JORNADA|CODIGO)\b/.test(c));
+  if(f>-1&&(t>-1||r.some(c=>/^(ENTRADA|INICIO|START|DESDE)/.test(c)))){hi=i;cF=f;cT=t;cA=r.findIndex(c=>/^(ENTRADA|INICIO|HORA INICIO|START|DESDE)/.test(c));cB=r.findIndex(c=>/^(SALIDA|FIN|HORA FIN|END|HASTA)/.test(c));cN=r.findIndex(c=>/^(NOTA|OBSERV|NOTE|COMENT)/.test(c));break}}
+ rows.slice(hi+1).forEach(r=>{const k=impDate(r[cF]);if(!k)return;const raw=cT>-1?String(r[cT]??'').trim():'',rg=impRange(raw);
+  let a=rg?.start||'',b=rg?.end||'';if(!rg&&cA>-1){a=impTime(r[cA]);b=impTime(r[cB])}const it=impItem(k,rg?'':raw||'',a,b,cN>-1?String(r[cN]??'').trim():'',src);if(it){if(rg)it.raw=raw;out.push(it)}});return out}
+function impCsv(t){t=t.replace(/^\uFEFF/,'');const first=t.split(/\r?\n/,1)[0],sep=[';','\t',','].sort((a,b)=>first.split(b).length-first.split(a).length)[0],rows=[];let row=[],cell='',q=false;
+ for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'){if(t[i+1]==='"'){cell+='"';i++}else q=false}else cell+=c}else if(c==='"')q=true;else if(c===sep){row.push(cell);cell=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(cell);rows.push(row);row=[];cell=''}else cell+=c}
+ if(cell||row.length){row.push(cell);rows.push(row)}return rows}
+
+// Calendario .ics (Google, Apple, Outlook): horas en UTC se pasan a hora local, eventos de varios días y repeticiones simples
+function impIcs(t,src){const out=[],evs=t.replace(/\r?\n[ \t]/g,'').split('BEGIN:VEVENT').slice(1);
+ const un=s=>s.replace(/\\n/gi,' ').replace(/\\([,;\\])/g,'$1').trim();
+ const pd=v=>{const m=(v||'').match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?/);if(!m)return null;let dt=m[4]?new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5]):new Date(+m[1],m[2]-1,+m[3]);
+  if(m[7])dt=new Date(Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5]));return{dt,allDay:!m[4]}};
+ const hm=dt=>pad(dt.getHours())+':'+pad(dt.getMinutes()),day0=dt=>new Date(dt.getFullYear(),dt.getMonth(),dt.getDate());
+ evs.forEach(b=>{const P={};b.split('END:VEVENT')[0].split(/\r?\n/).forEach(l=>{const i=l.indexOf(':');if(i<0)return;const key=l.slice(0,i).split(';')[0].toUpperCase(),v=l.slice(i+1);if(key==='EXDATE')(P.EX=P.EX||[]).push(...v.split(','));else if(!(key in P))P[key]=v});
+  if(/CANCELLED/i.test(P.STATUS||''))return;const A=pd(P.DTSTART);if(!A)return;const Z=pd(P.DTEND),sum=un(P.SUMMARY||''),note=un(P.DESCRIPTION||'').slice(0,120);
+  const ex=new Set((P.EX||[]).map(v=>{const e=pd(v);return e&&keyOf(e.dt)}));
+  // fechas de inicio: el evento y sus repeticiones (DAILY / WEEKLY con BYDAY, INTERVAL, COUNT, UNTIL), hasta 400
+  let starts=[A.dt];const R={};(P.RRULE||'').split(';').forEach(x=>{const[a,c]=x.split('=');if(a)R[a.toUpperCase()]=c});
+  if(/^(DAILY|WEEKLY)$/.test(R.FREQ)){const iv=Math.max(1,+R.INTERVAL||1),cnt=+R.COUNT||0,until=R.UNTIL?pd(R.UNTIL).dt:addD(A.dt,400),BD=['SU','MO','TU','WE','TH','FR','SA'],by=R.BYDAY?R.BYDAY.split(',').map(x=>BD.indexOf(x.slice(-2))).filter(x=>x>-1):[A.dt.getDay()];
+   starts=[];const wk0=addD(day0(A.dt),-A.dt.getDay());for(let i=0;i<800&&starts.length<400;i++){const d=addD(A.dt,i);if(d>until&&keyOf(d)!==keyOf(until))break;
+    const ok=R.FREQ==='DAILY'?i%iv===0:by.includes(d.getDay())&&Math.floor((day0(d)-wk0)/(7*864e5)+.01)%iv===0;if(ok){starts.push(d);if(cnt&&starts.length>=cnt)break}}}
+  starts.forEach(dt=>{if(ex.has(keyOf(dt)))return;if(A.allDay){const n=Z?Math.max(1,Math.min(62,Math.round((day0(Z.dt)-day0(A.dt))/864e5))):1;for(let i=0;i<n;i++){const it=impItem(keyOf(addD(dt,i)),sum||'Evento','','',note,src);if(it)out.push(it)}}
+   else{const dur=Z?Z.dt-A.dt:0,en=new Date(dt.getTime()+dur);const it=impItem(keyOf(dt),sum,hm(dt),Z?hm(en):'',note,src);if(it){it.raw=sum||'Evento';out.push(it)}}})});return out}
+
+async function impRead(files){let all=[];const bad=[];toast('Leyendo archivo…');
+ for(const f of files){const ext=(f.name.split('.').pop()||'').toLowerCase();try{
+  if(ext==='ics'||/calendar/.test(f.type))all=all.concat(impIcs(await f.text(),f.name));
+  else if(ext==='csv'||ext==='txt'||ext==='tsv')all=all.concat(impRows(impCsv(await f.text()),f.name));
+  else{await loadX();const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});wb.SheetNames.forEach(n=>{all=all.concat(impRows(XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''}),wb.SheetNames.length>1?n:f.name))})}
+ }catch{bad.push(f.name)}}
+ if(bad.length)toast('No se pudo leer: '+bad.join(', ')+(navigator.onLine?'':' (Excel necesita internet la primera vez)'),'err');
+ // repetidos dentro del archivo: gana el último
+ const last={};all.forEach((it,i)=>last[it.k]=i);all.forEach((it,i)=>{it.dupe=last[it.k]!==i});all.sort((a,b)=>a.k.localeCompare(b.k));
+ all.forEach(it=>{impStatus(it);it.on=!it.dupe&&it.st!=='same'});UI.imp={items:all,files:files.map(f=>f.name),sheets:new Set(all.filter(x=>!files.some(f=>f.name===x.src)).map(x=>x.src)).size};
+ if(!all.length&&!bad.length)toast('No se encontraron turnos en el archivo. Revisa el formato en “Formatos aceptados”.','err');impModal()}
+function impStatus(it){const[y,m,d]=it.k.split('-').map(Number),ex=S.months[mk(y,m)]?.days[d],s=shiftById(it.id),st=s?.type==='work'?it.start||s.start:s?.start,en=s?.type==='work'?it.end||s.end:s?.end;
+ it.prev=ex?shiftById(ex.shiftId)?.code||'?':'';it.st=it.dupe?'dupe':!ex?'new':ex.shiftId===it.id&&(s?.type!=='work'||(ex.start===st&&ex.end===en))?'same':'repl'}
+function impModal(){const I=UI.imp||{items:[]},it=I.items,cnt=k=>it.filter(x=>x.st===k).length,on=it.filter(x=>x.on).length,gs=it.filter(x=>x.guess&&x.on).length;
+ const ST={new:['Nuevo','var(--success)'],repl:['Reemplaza','var(--gold)'],same:['Ya está','var(--text-muted)'],dupe:['Repetido','var(--danger)']};
+ const months=[...new Set(it.map(x=>x.k.slice(0,7)))],rng=months.length?`${MES[+months[0].slice(5)-1]} ${months[0].slice(0,4)}${months.length>1?` a ${MES[+months.at(-1).slice(5)-1]} ${months.at(-1).slice(0,4)}`:''}`:'';
+ const sc=$('#impList')?.scrollTop||0;
+ openM(`<h3>📥 Importar turnos</h3><p class="mute">Carga tu horario desde Excel (.xlsx), CSV o calendario (.ics de Google Calendar, Apple u Outlook). Antes de guardar verás todo aquí para revisarlo.</p>
+ <div class="row" style="margin-top:.7rem"><button class="btn bp" data-a="impPick">${it.length?'Elegir otro archivo':'Elegir archivo'}</button><button class="btn" data-a="impTpl">Descargar plantilla</button><button class="btn" data-a="impHelp">Formatos aceptados</button></div>
+ ${I.help?`<div class="card" style="margin:.7rem 0 0;background:var(--bg-surface-2)"><div class="cb" style="font-size:.8rem;line-height:1.5">
+  <b>Excel o CSV:</b> una fila por día con las columnas <b>Fecha</b> y <b>Turno</b> (las demás se ignoran). Se leen todas las hojas del libro.<br>
+  • <b>Fecha:</b> 15/01/2027, 2027-01-15 o fecha de Excel (día/mes/año).<br>
+  • <b>Turno:</b> un horario como <code>22:00 - 06:00</code>, una sigla de tus turnos (M, T, N, 12D…) o <code>L</code> / <code>LIB</code> / Libre para descanso. También sirven columnas separadas <b>Entrada</b> y <b>Salida</b>.<br>
+  • Si no hay títulos, se usa la columna A como fecha y la B como turno.<br>
+  <b>Calendario .ics:</b> en Google Calendar ve a Configuración → Importar y exportar → Exportar, descomprime y elige el .ics. El turno se reconoce por el nombre del evento (Noche, Tarde, N, LIB…) o por su horario.<br>
+  Los horarios que coinciden con un turno tuyo (por ejemplo 22:00 - 06:00 = N) se asignan solos; si no, se elige el más parecido y se conserva el horario del archivo. Los días que no aparecen siguen como descanso.</div></div>`:''}
+ ${it.length?`<div class="row" style="margin-top:.8rem;gap:.4rem"><span class="ntag">📄 ${esc(I.files.join(', '))}${I.sheets>1?` (${I.sheets} hojas)`:''}</span><span class="ntag">${it.length} día(s) · ${esc(rng)}</span>
+   <span class="ntag" style="color:var(--success)">${cnt('new')} nuevos</span><span class="ntag" style="color:var(--gold)">${cnt('repl')} reemplazan</span><span class="ntag">${cnt('same')} ya estaban</span>${cnt('dupe')?`<span class="ntag" style="color:var(--danger)">${cnt('dupe')} repetidos</span>`:''}</div>
+  ${gs?`<p class="mute" style="margin-top:.5rem;color:var(--gold)">⚠️ ${gs} día(s) marcados con ❓ no coinciden con ningún turno tuyo: revisa el turno elegido.</p>`:''}
+  <div class="row" style="margin-top:.5rem"><button class="btn" data-a="impAll" data-v="1">Marcar todos</button><button class="btn" data-a="impAll" data-v="0">Ninguno</button><button class="btn" data-a="impAll" data-v="new">Solo nuevos</button></div>
+  <div class="scroll" id="impList" style="max-height:45vh;margin-top:.5rem"><table><thead><tr><th></th><th>Día · archivo</th><th>Turno</th><th>Estado</th></tr></thead><tbody>
+  ${it.map((x,i)=>{const[y,m,d]=x.k.split('-').map(Number),dt=new Date(y,m-1,d),s=shiftById(x.id);return`<tr style="${x.on?'':'opacity:.55'}"><td><input type="checkbox" data-imp="${i}.on" ${x.on?'checked':''} aria-label="Importar ${esc(x.k)}"></td>
+   <td><div style="white-space:nowrap;font-weight:700">${DIA[dt.getDay()]} ${pad(d)}/${pad(m)}/${String(y).slice(2)}</div><div class="mute" style="font-family:var(--mono);font-size:.7rem">${esc(x.raw)}</div></td>
+   <td style="white-space:nowrap"><select data-imp="${i}.id" style="width:auto;min-height:34px;padding:.2rem .4rem">${S.shifts.map(s=>`<option value="${esc(s.id)}" ${s.id===x.id?'selected':''}>${esc(s.code)}</option>`).join('')}</select>${x.guess?' ❓':''}${s?.type==='work'&&x.start&&(x.start!==s.start||x.end!==s.end)?`<div class="mute" style="font-family:var(--mono);font-size:.7rem">${esc(x.start)}-${esc(x.end||s.end)}</div>`:''}</td>
+   <td style="font-weight:700;font-size:.75rem;color:${ST[x.st][1]}">${ST[x.st][0]}${x.st==='repl'?`<div class="mute">antes ${esc(x.prev)}</div>`:''}</td></tr>`}).join('')}</tbody></table></div>`:''}
+ <div class="mf"><span class="mute">${it.length?'Se puede deshacer con ↩️ Deshacer':''}</span><div class="row"><button class="btn" data-a="close">Cancelar</button>${it.length?`<button class="btn bp" data-a="impApply" ${on?'':'disabled'}>Guardar ${on} día(s)</button>`:''}</div></div>`,true);
+ if($('#impList'))$('#impList').scrollTop=sc;
+ $('#md').onchange=e=>{const v=e.target.dataset.imp;if(!v)return;const[i,f]=v.split('.'),x=UI.imp.items[+i];if(f==='on')x.on=e.target.checked;else{x.id=e.target.value;x.guess=false;impStatus(x)}impModal()}}
+function impApply(){const ch=(UI.imp?.items||[]).filter(x=>x.on);if(!ch.length){toast('Marca al menos un día','err');return}
+ const ks=[...new Set(ch.map(x=>x.k.slice(0,7)))];UI.undo.push({multi:ks.map(k=>({k,j:JSON.stringify(S.months[k]||null)}))});if(UI.undo.length>30)UI.undo.shift();
+ ch.forEach(x=>{const[y,m,d]=x.k.split('-').map(Number),s=shiftById(x.id),mo=month(y,m,true),ex=mo.days[d],w=s.type==='work';
+  mo.days[d]={...entryFrom(s),start:w&&x.start?x.start:s.start,end:w&&x.end?x.end:s.end,forceHoliday:ex?.forceHoliday||false,note:ex?.note||x.note||''}});
+ ks.forEach(k=>save('m-'+k));const[y,m]=ks[0].split('-').map(Number);UI.imp=null;closeM();UI.view='cal';go(y,m);toast(`${ch.length} día(s) importados en ${ks.length} mes(es)`,'ok')}
+function impTpl(){const t=new Date(),r=[['Fecha','Turno']],ex=['06:00 - 14:00','14:00 - 22:00','22:00 - 06:00','L','N','LIB'];ex.forEach((v,i)=>{const d=addD(t,i+1);r.push([`${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()}`,v])});
+ dl('Plantilla_turnos.csv',new Blob(['\uFEFF'+r.map(x=>x.join(';')).join('\n')],{type:'text/csv'}))}
+$('#fImp').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)impRead(fs)};
+
 /* ===================== 13b. CACHÉ, SINCRONIZACIÓN (GITHUB) E INICIO ===================== */
 let T={},GH=null;try{GH=JSON.parse(localStorage.getItem('mf:gh'))}catch{}
 function loadT(){try{T=JSON.parse(localStorage.getItem('mf:__t'))||{}}catch{T={}}}
@@ -785,7 +885,8 @@ const A={
  theme:v=>{S.settings.theme={preset:v,vars:{...THEMES[v].v}};applyTheme();save('settings');render();toast(`Paleta ${THEMES[v].name}`,'ok')},themeReset:()=>A.theme('lavanda'),
  sim:()=>{UI.sim=structuredClone(S.months);const y=UI.anaYear,p=['6x2_mtn','6x2_mtn','4x2_12h','6x2_mtn','6x1_active','6x2_mtn','6x2_mtn','4x2_12h','6x2_mtn','6x2_mtn','6x1_active','6x2_mtn'];for(let m=1;m<=12;m++){month(y,m,true).days={};fillCycle(y,m,p[m-1],(m-1)%4+1)}render();toast(`Año ${y} simulado con la norma de cada semestre`,'ok')},
  simRestore:()=>{if(!UI.sim)return;S.months=UI.sim;UI.sim=null;render();toast('Tus datos reales están de vuelta','ok')},
- wa:waMonth,waY:waYear,csvM:csvMonth,csvY:csvYear,xlsx,gcal:()=>{UI.ics=[];gcalModal()},icsPick:()=>$('#fIcs').click(),icsOut:icsExport,
+ wa:waMonth,waY:waYear,csvM:csvMonth,csvY:csvYear,xlsx,gcal:()=>{UI.ics=[];gcalModal()},icsPick:()=>{UI.imp=null;impModal();$('#fImp').click()},imp:()=>{UI.imp=null;impModal()},impPick:()=>$('#fImp').click(),impHelp:()=>{UI.imp=UI.imp||{items:[],files:[]};UI.imp.help=!UI.imp.help;impModal()},impTpl,impApply,
+ impAll:v=>{UI.imp.items.forEach(x=>x.on=v==='new'?x.st==='new':v==='1'&&x.st!=='dupe');impModal()},icsOut:icsExport,
  icsApply:()=>{const ch=UI.ics.filter(e=>e.on);if(!ch.length){toast('Selecciona al menos un evento','err');return}ch.forEach(e=>{const[y,m,d]=e.k.split('-').map(Number),s=shiftById(e.id);month(y,m,true).days[d]={...entryFrom(s),start:s.type==='work'?e.start:s.start,end:s.type==='work'?e.end:s.end,note:e.sum};saveM(y,m)});
   const[y,m]=ch[0].k.split('-').map(Number);UI.ics=[];closeM();UI.view='cal';go(y,m);toast(`${ch.length} turno(s) importados`,'ok')},
  bk:()=>dl(`Finanzas_respaldo_${today()}.json`,new Blob([JSON.stringify({app:'manejo-finanzas',v:3,...S})],{type:'application/json'})),restore:()=>$('#fJson').click(),

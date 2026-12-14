@@ -33,6 +33,22 @@ GitHub → Settings → Developer settings → Personal access tokens → **Fine
 
 El token solo puede leer y escribir ese repositorio de datos. Guárdalo en tu gestor de contraseñas.
 
+## Importar turnos desde Excel, CSV o calendario
+
+En **Turnos → 📥 Importar turnos** eliges un archivo y la app muestra una vista previa antes de guardar.
+Todo se procesa en el teléfono; el archivo no se sube a ningún lado.
+
+- **Excel (.xlsx) o CSV:** una fila por día con las columnas `Fecha` y `Turno` (las demás se ignoran; se leen todas las hojas).
+  - `Fecha`: `15/01/2027`, `2027-01-15` o fecha de Excel (día/mes/año).
+  - `Turno`: un horario (`22:00 - 06:00`), una sigla de tus turnos (`M`, `T`, `N`, `12D`…) o `L` / `LIB` / `Libre` para descanso.
+    También sirven columnas separadas `Entrada` y `Salida`. Sin títulos, la columna A es la fecha y la B el turno.
+- **Calendario (.ics):** Google Calendar → Configuración → Importar y exportar → Exportar. El turno se reconoce por el nombre
+  del evento o por su horario; se respetan zonas horarias, eventos de varios días y repeticiones semanales o diarias.
+
+Los horarios que coinciden con un turno (por ejemplo `22:00 - 06:00` = N) se asignan solos; si no, se elige el más parecido y se
+conserva el horario del archivo. En la vista previa cada día aparece como *Nuevo*, *Reemplaza* o *Ya está* (desmarcado), y las
+fechas repetidas en el archivo se marcan para no duplicar. *Descargar plantilla* da un CSV de ejemplo. ↩️ Deshacer revierte la importación completa.
+
 ## Widgets
 
 **Dentro de la app:** la pestaña *Inicio* son widgets del mes: neto y quincenas, presupuesto con anillo de progreso,
