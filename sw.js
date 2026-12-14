@@ -1,6 +1,6 @@
 // Caché sin conexión. Sube el número de versión cuando cambies archivos.
-const VERSION = 'mf-v2';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png'];
+const VERSION = 'mf-v3';
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png', './bancos.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -15,6 +15,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.hostname === 'api.github.com') return; // los datos siempre van a la red
+  if (/(^|\.)google(apis)?\.com$/.test(url.hostname)) return; // Gmail y el inicio de sesión de Google nunca se guardan
 
   // Páginas: primero la red (para recibir actualizaciones), si no hay conexión usa la copia guardada.
   if (req.mode === 'navigate' || (url.origin === location.origin && url.pathname.endsWith('.html'))) {
