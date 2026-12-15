@@ -99,4 +99,21 @@ T('búsqueda de Gmail', () => {
   assert.strictEqual(B.query(['bancolombia', 'nu'], '2026-11-01'), 'from:(notificacionesbancolombia.com OR nu@nu.com.co) after:2026/11/01');
 });
 
+T('Bancolombia: pago con Botón Bancolombia (gasto)', () => {
+  const r = B.parse({ id: 'bb', from: BC, snippet: 'Notificación Transaccional Bancolombia: Transferiste $70819.00 por Boton Bancolombia a UNE EPM Telecomunicaciones SA desde producto *1111. 16/07/2026 07:59:02 ¿Dudas? 018000931987.' });
+  assert.deepStrictEqual([r.kind, r.amount, r.date, r.desc], ['gasto', 70819, '2026-07-16', 'Pago a Une Epm Telecomunicaciones Sa']);
+  assert.strictEqual(B.guessCat(r.desc, r.kind), 'serv');
+});
+
+T('Davivienda: compra declinada de manera preventiva se omite', () => {
+  const r = B.parse({ id: 'dp', from: 'BANCO_DAVIVIENDA@davivienda.com', text: 'DAVIVIENDA: Compra Declinada(o) de manera preventiva por $277,537, Tarjeta *1234, Hora 08:45. Verifique los datos de su tarjeta en la App Davivienda.' });
+  assert.strictEqual(r.amount, 277537);
+  assert.strictEqual(B.suggest(r, {}).type, 'omitir');
+});
+
+T('Bancolombia: transferencia por QR a otra cuenta (gasto)', () => {
+  const r = B.parse({ id: 'qr2', from: BC, snippet: '¡Listo! Todo salió bien con tus movimientos Bancolombia: Transferiste $18000.00 por QR desde tu cuenta 1111 a la cuenta 0255, el 2026/04/10 19:19. ¿Dudas?' });
+  assert.deepStrictEqual([r.kind, r.amount, r.date], ['gasto', 18000, '2026-04-10']);
+});
+
 console.log(`\n${n} pruebas correctas`);

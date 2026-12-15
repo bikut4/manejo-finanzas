@@ -73,6 +73,10 @@
       m => ({ kind: 'transfer_out', counterpart: m[3] + ' ' + m[2], amount: m[1], date: m[4], desc: 'Transferencia a ' + title(m[3]) })],
     [new RegExp(`transferiste ${$A} desde tu cuenta \\*?\\d+ a la cuenta \\*?(\\d+) el ${DT}`, 'i'),
       m => ({ kind: 'transfer_out', counterpart: 'cuenta ' + m[2], amount: m[1], date: m[3], desc: 'Transferencia a cuenta terminada en ' + m[2].slice(-4) })],
+    [new RegExp(`transferiste ${$A} por bot[oó]n bancolombia a (.{1,80}?) desde (?:tu )?(?:producto|cuenta) \\*?\\d+\\.? ${DT}`, 'i'),
+      m => ({ kind: 'gasto', counterpart: m[2], amount: m[1], date: m[3], desc: 'Pago a ' + title(m[2]), place: title(m[2]) })],
+    [new RegExp(`transferiste ${$A} por (?:c[oó]digo )?QR desde tu cuenta \\*?\\d+ a la cuenta \\*?(\\d+),? el ${DT}`, 'i'),
+      m => ({ kind: 'gasto', counterpart: 'cuenta ' + m[2], amount: m[1], date: m[3], desc: 'Pago con código QR' })],
     [new RegExp(`pagaste ${$A} por c[oó]digo QR.*?a la llave (\\S+) el ${DT}`, 'i'),
       m => ({ kind: 'gasto', counterpart: m[2], amount: m[1], date: m[3], desc: 'Pago con código QR' })],
     [new RegExp(`pagaste ${$A} a (.{1,80}?) desde tu (?:producto|cuenta) \\*?\\d+ el ${DT}`, 'i'),
@@ -90,6 +94,9 @@
 
   /* ---------- Davivienda ---------- */
   function davivienda(t) {
+    // "Compra Declinada(o) de manera preventiva por $277,537, Tarjeta *3378": no se cobró nada.
+    const pv = t.match(/(Compra|Avance|Retiro) (Declinad[oa]\(?o?\)?|Rechazad[oa]|Negad[oa])[^$]{0,40}por \$\s?([\d.,]+),? Tarjeta \*?(\d+)/i);
+    if (pv) return { kind: 'gasto', counterpart: '', amount: pv[3], card: pv[4], desc: title(pv[1]) + ' rechazada', skip: 'Rechazada por el banco: no se cobró' };
     const m = t.match(/movimiento de su (.{1,80}?) terminad[oa] en \**\s*(\d+):? Fecha: (\d{4}\/\d{1,2}\/\d{1,2}) Hora: [\d:]+ Valor Transacci[oó]n: \$?\s?([\d.,]+) Clase de Movimiento: (.{1,80}?)\s*\.?\s*Respuesta: (.{1,80}?) Lugar de Transacci[oó]n: (.{1,80}?)(?: Atentamente|$)/i);
     if (!m) return null;
     const product = clean(m[1]), clase = clean(m[5]), place = clean(m[7]).replace(/[\s.]+$/, '');
