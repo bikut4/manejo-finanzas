@@ -58,7 +58,8 @@ T('Bancolombia: pago QR, pago a convenio y retiro', () => {
   assert.deepStrictEqual([p.kind, p.amount, p.date], ['gasto', 680000, '2026-10-06']);
   const w = B.parse({ id: 'h', from: BC, text: 'Bancolombia: Retiraste $200.000,00 en CAJERO CENTRO de tu T.Deb **2222 el 10/05/2026 a las 13:07.' });
   assert.deepStrictEqual([w.kind, w.amount], ['retiro', 200000]);
-  assert.strictEqual(B.suggest(w, {}).type, 'transfer');
+  assert.strictEqual(B.suggest(w, {}).type, 'gasto');
+  assert.strictEqual(B.guessCat('Retiro en cajero', 'retiro'), 'efec');
 });
 
 T('Davivienda: compra aprobada con tarjeta de crédito', () => {
@@ -116,4 +117,14 @@ T('Bancolombia: transferencia por QR a otra cuenta (gasto)', () => {
   assert.deepStrictEqual([r.kind, r.amount, r.date], ['gasto', 18000, '2026-04-10']);
 });
 
+
+T('Crediorbe es pago a otras deudas y PawFlow es salario', () => {
+  const r = { bank: 'nu', kind: 'gasto', counterpart: 'PATRIMONIO AUTÓNOMO FC CREDIORBE - HOLDING', desc: 'Patrimonio Autonomo Fc Crediorbe' };
+  const s = B.suggest(r, {});
+  assert.strictEqual(s.type, 'gasto');
+  assert.strictEqual(s.note, 'Pago a otras deudas');
+  assert.strictEqual(B.guessCat(r.desc, 'gasto'), 'otrasd');
+  assert.strictEqual(B.guessCat('Pago PawFlow SAS', 'ingreso'), 'salario');
+  assert.strictEqual(B.guessCat('Transferencia de Ana', 'ingreso'), 'otroi');
+});
 console.log(`\n${n} pruebas correctas`);
