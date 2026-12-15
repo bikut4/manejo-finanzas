@@ -164,8 +164,11 @@
   ];
 
   function guessCat(text, kind) {
-    if (kind === 'ingreso') return 'otroi';
     const f = fold(text);
+    if (kind === 'ingreso') return /n[oó]mina|pawflow|paw flow/.test(f) ? 'salario' : 'otroi';
+    if (kind === 'retiro') return 'efec';
+    if (/crediorbe/.test(f)) return 'otrasd';
+    if (/scotiabank|colpatria|pago tarjeta|pago de tarjeta/.test(f)) return 'deuda';
     for (const [cat, re] of CAT_WORDS) if (re.test(f)) return cat;
     return 'otros';
   }
@@ -187,13 +190,15 @@
       case 'transfer_in':
         return { type: 'omitir', note: 'Pago o abono a este producto: normalmente ya está como transferencia desde la cuenta que pagó' };
       case 'retiro':
-        return { type: 'transfer', toBank: 'efectivo', note: 'Retiro: pasa plata de la cuenta a efectivo' };
+        // El efectivo casi nunca se registra gasto por gasto: el retiro cuenta como gasto para que no se acumule plata ficticia en «Efectivo».
+        return { type: 'gasto', note: 'Retiro en efectivo: se cuenta como gasto (cámbialo a transferencia si anotas lo que gastas en efectivo)' };
       case 'transfer_out':
         if (isOwn) return { type: 'transfer', toBank: otherBank || '', note: 'Va a una cuenta tuya' };
         return { type: 'gasto' };
       default:
         if (otherBank) return { type: 'transfer', toBank: otherBank, note: 'Pago a tu ' + BANKS[otherBank].name + ': se registra como transferencia para no contar dos veces' };
         if (isOwn) return { type: 'transfer', toBank: '', note: 'Va a una cuenta tuya' };
+        if (/crediorbe/.test(cp)) return { type: 'gasto', note: 'Pago a otras deudas' };
         if (/scotiabank|colpatria|bbva|banco de bogota|av villas|occidente|popular|itau|falabella|serfinanza|cartera|tarjeta/.test(cp))
           return { type: 'gasto', note: 'Parece el pago de una tarjeta: si ya registras sus compras, márcalo como transferencia u omítelo' };
         return { type: 'gasto' };
