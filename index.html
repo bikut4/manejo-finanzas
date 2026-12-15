@@ -964,11 +964,15 @@ const accOpts=(sel,bank)=>S.fin.accounts.map(a=>`<option value="${esc(a.id)}" ${
 const accLabel=id=>String(id).startsWith('new:')?BK.BANKS[id.slice(4)]?.name+' (nueva)':accOf(id).name;
 
 function mailCard(){const m=mailCfg();
- return`<div class="card"><div class="ch"><div><div class="ct">📧 Movimientos desde el correo</div><div class="cs">Lee los correos de Bancolombia, Nu y Davivienda en tu Gmail y te propone los gastos e ingresos</div></div><button class="btn bp" data-a="mail">Importar del correo</button></div><div class="cb">
+ return`<div class="card"><div class="ch"><div><div class="ct">📧 Movimientos desde el correo</div><div class="cs">Lee los correos de Bancolombia, Nu y Davivienda en tu Gmail y te propone los gastos e ingresos</div></div><button class="btn bp" data-a="mail">Importar del correo</button></div><div class="cb">${mailStatus()}
   <label class="f">ID de cliente de Google (OAuth)</label><input data-s="mail.clientId" value="${esc(m.clientId)}" placeholder="123456-abc.apps.googleusercontent.com" autocomplete="off">
   <label class="f">Tus nombres y llaves (para reconocer transferencias entre tus cuentas)</label><input data-s="mail.own" value="${esc(m.own)}" placeholder="Ej: Ocampo, @mi-llave">
   <p class="mute" style="margin-top:.5rem">Solo lectura: la app no puede enviar, borrar ni cambiar correos. Los correos se leen en este dispositivo y no se guardan; solo se guardan los movimientos que apruebes.</p>
   <details style="margin-top:.6rem"><summary class="mute" style="cursor:pointer;font-weight:700">Cómo obtener el ID de cliente (una sola vez, gratis)</summary>${mailHelp()}</details></div></div>`}
+function mailStatus(){const m=mailCfg(),y=NOW.getFullYear(),mine=movs(y).filter(x=>x.ext),g=mine.filter(x=>x.type==='gasto').reduce((a,x)=>a+x.amount,0),i=mine.filter(x=>x.type==='ingreso').reduce((a,x)=>a+x.amount,0);
+ const st=m.clientId?(MAIL.token&&MAIL.exp>Date.now()?`<span class="te">● Conectado${MAIL.email?' a '+esc(MAIL.email):''}</span>`:'<span class="te">● Listo para conectar</span>'):'<span class="tr">● Falta el ID de cliente de Google</span>';
+ return`<div class="kv" style="grid-template-columns:minmax(0,1fr) auto;margin-bottom:.4rem"><b>Estado</b>${st}<span class="mute">Última importación</span><span>${m.last?esc(shortD(m.last))+' '+esc(m.last.slice(0,4)):'Nunca'}</span><span class="mute">Movimientos de ${y} desde el correo</span><span>${mine.length}</span><span class="mute">Gastos / ingresos ${y} del correo</span><span><span class="tr">−${fmt(g)}</span> · <span class="te">+${fmt(i)}</span></span></div>
+  <p class="mute">La primera importación busca desde el 1 de enero de ${y}. Las siguientes, desde una semana antes de la última.</p>`}
 function mailHelp(){const origin=location.origin.startsWith('http')?location.origin:'https://bikut4.github.io';
  return`<ol class="mute" style="padding-left:1.2rem;display:grid;gap:.35rem;margin-top:.5rem">
   <li>Entra a <b>console.cloud.google.com</b> con tu cuenta de Gmail y crea un proyecto (por ejemplo «Finanzas»).</li>
@@ -983,7 +987,7 @@ function mailStart(){const m=mailCfg();loadGIS().catch(()=>{});
  if(!m.clientId){openM(`<h3>📧 Conectar tu Gmail</h3><p class="mute" style="margin-top:.4rem">Para leer tus correos, Google pide un «ID de cliente» propio. Se crea una sola vez y es gratis.</p>${mailHelp()}
   <label class="f">ID de cliente de Google</label><input id="gmCid" placeholder="123456-abc.apps.googleusercontent.com" autocomplete="off">
   <div class="mf"><button class="btn" data-a="close">Cancelar</button><button class="btn bp" data-a="mailCid">Guardar y continuar</button></div>`,true);return}
- const since=m.last?keyOf(addD(new Date(m.last+'T12:00'),-7)):keyOf(addD(new Date(),-30));
+ const since=m.last?keyOf(addD(new Date(m.last+'T12:00'),-7)):NOW.getFullYear()+'-01-01';
  openM(`<h3>📧 Importar del correo</h3><p class="mute" style="margin-top:.4rem">${MAIL.email&&MAIL.exp>Date.now()?`Conectado a <b>${esc(MAIL.email)}</b>.`:'Google te pedirá elegir la cuenta de Gmail y dar permiso de solo lectura.'} Revisarás todo antes de guardar.</p>
   <label class="f">Buscar correos desde</label><input type="date" id="gmSince" value="${esc(since)}">
   <label class="f">Bancos y la cuenta de la app donde se registran</label>
@@ -1013,7 +1017,7 @@ async function mailRun(){const m=mailCfg(),banks=Object.keys(BK.BANKS).filter(k=
    const p=$('#gmProg');if(p)p.textContent=`Leyendo ${++c} de ${todo.length} correos…`;return{id,from:h('from'),subject:h('subject'),snippet:x.snippet||'',date:+x.internalDate,...bodies(x.payload)}});
   const own=m.own.split(',').map(s=>s.trim()).filter(Boolean),rules=S.fin.mailRules||{};
   MAIL.rows=[];MAIL.seen=ids.length;
-  msgs.forEach(msg=>{const p=BK.parse(msg);if(!p){if(/extracto|contrase|sesi[oó]n|certificado|bienvenid/i.test(msg.subject))return;
+  msgs.forEach(msg=>{const p=BK.parse(msg);if(!p){if(/extracto|contrase|sesi[oó]n|certificado|bienvenid|c[oó]digo de acceso/i.test(msg.subject)||/fue registrada en|Cambio de Clave|Clave Din[aá]mica/i.test(msg.snippet||''))return;
     // Correo del banco con un formato que el lector no conoce: se muestra igual para completarlo a mano.
     const txt=(msg.text||BK.htmlToText(msg.html)||msg.snippet).replace(/[|*#_]+/g,' ').replace(/\s+/g,' ').trim(),bank=BK.bankOf(msg.from),$m=txt.match(/\$\s?([\d.,]+)/),amt=$m?BK.amount($m[1]):0;
     MAIL.rows.push({id:msg.id,bank,kind:'gasto',amount:amt>0?amt:0,date:BK.dateOf('',msg.date),desc:String(msg.subject||'Movimiento').slice(0,80),place:'',counterpart:'',type:'gasto',manual:true,preview:txt.slice(0,220),
