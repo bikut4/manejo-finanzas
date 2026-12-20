@@ -204,6 +204,17 @@ body.light .code{background:rgba(255,255,255,.9);color:#0f172a}
 <input type="file" id="fIcs" accept=".ics,text/calendar" multiple hidden>
 <input type="file" id="fImp" accept=".xlsx,.xls,.ods,.csv,.tsv,.txt,.ics,text/csv,text/calendar,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" multiple hidden>
 
+<style>
+#lock{position:fixed;inset:0;z-index:200;display:none;align-items:center;justify-content:center;padding:1.2rem;background:var(--hero-grad,linear-gradient(135deg,#3b8cf2,#4f46e5 55%,#5b21d6))}
+body.locked #lock{display:flex}body.locked{overflow:hidden}body.locked>header,body.locked>main{visibility:hidden}
+#lock .lk{background:var(--bg-surface,#fff);color:var(--text-primary,#1e1b4b);border-radius:24px;box-shadow:0 24px 54px rgba(0,0,0,.25);padding:1.6rem 1.4rem;max-width:400px;width:100%;text-align:center}
+#lock h2{font-size:1.25rem;margin:.6rem 0 .3rem}#lock p{font-size:.88rem;color:var(--text-muted,#6b7194);margin:.4rem 0}
+#lock .btn{width:100%;margin-top:.6rem;min-height:48px;font-size:.95rem}
+#lock .gimg{width:18px;height:18px}
+.avatar{width:38px;height:38px;border-radius:50%;object-fit:cover;background:var(--bg-surface-2)}
+</style>
+<div id="lock" role="dialog" aria-modal="true" aria-label="Iniciar sesión"><div class="lk" id="lockBox"></div></div>
+<script src="config.js"></script>
 <script src="bancos.js"></script>
 <script>
 {
@@ -274,19 +285,23 @@ const mk=(y,m)=>`${y}-${pad(m)}`;
 function month(y,m,create){const k=mk(y,m);let mo=S.months[k];if(!mo){mo={days:{},carry:false,salary:null,ing:[],egr:[],v:3};if(create)S.months[k]=mo}return mo}
 const entryAt=dt=>S.months[mk(dt.getFullYear(),dt.getMonth()+1)]?.days[dt.getDate()];
 const movs=y=>S.mv[y]||(S.mv[y]=[]);
-const LS='mf:';let db=null,dbBase=null;const timers={};
-const lsSet=(k,v)=>{try{localStorage.setItem(LS+k,JSON.stringify(v))}catch{}};
+let LS='mf:';let db=null,dbBase=null;const timers={};
+// Cada cuenta guarda su copia local aparte (mf:u:<id>:...). Sin cuentas activadas se usa el formato de siempre (mf:...).
+const META={gh:'mf:gh',t:'mf:__t',wlast:'mf:wlast'};
+const meta=n=>LS==='mf:'?META[n]:LS+'__'+n;
+const isData=k=>k==='settings'||k==='fin'||/^mv?-/.test(k);
+const lsSet=(k,v)=>{if(ACC&&LS==='mf:')return;try{localStorage.setItem(LS+k,JSON.stringify(v))}catch{}};
 function partOf(k){if(k==='settings')return{settings:S.settings,shifts:S.shifts};if(k==='fin')return S.fin;if(k.startsWith('m-'))return S.months[k.slice(2)];if(k.startsWith('mv-'))return S.mv[k.slice(3)]}
 function apply(k,v){if(!v)return;if(k==='settings'){const s=v.settings||{};S.settings={...structuredClone(DEF_SET),...s,manual:{...DEF_SET.manual,...(s.manual||{})},proj27:{...DEF_SET.proj27,...(s.proj27||{})},theme:s.theme||structuredClone(DEF_SET.theme)};if(Array.isArray(v.shifts)&&v.shifts.length)S.shifts=v.shifts}
  else if(k==='fin')S.fin={...structuredClone(DEF_FIN),...v};else if(k.startsWith('m-'))S.months[k.slice(2)]=v;else if(k.startsWith('mv-'))S.mv[k.slice(3)]=v}
 // En un dispositivo nuevo, antes de la primera sincronización, una parte que nunca se cargó no se marca como más reciente:
 // así los valores de fábrica no pisan los datos guardados en GitHub.
-function save(k){if(UI.sim)return;const v=partOf(k);if(v===undefined)return;lsSet(k,v);if(!(GH&&!pulled&&!T[k]))T[k]=Date.now();saveT();clearTimeout(timers[k]);if(GH){clearTimeout(timers.__gh);timers.__gh=setTimeout(ghSync,3000);return}if(!db)return;
+function save(k){if(UI.sim||(ACC&&!FBU&&!ACC_OFF))return;const v=partOf(k);if(v===undefined)return;lsSet(k,v);if(!((GH||FBU)&&!pulled&&!T[k]))T[k]=Date.now();saveT();clearTimeout(timers[k]);if(FBU){fbDirty.add(k);clearTimeout(timers.__fb);timers.__fb=setTimeout(fbFlush,1500)}if(GH){clearTimeout(timers.__gh);timers.__gh=setTimeout(ghSync,3000)}if(GH||FBU||!db)return;
  timers[k]=setTimeout(async()=>{try{$('#syncTxt').textContent='Sincronizando…';await db.doc(dbBase+'/'+k).set({json:JSON.stringify(partOf(k))});$('#syncTxt').textContent='Guardado en tu cuenta'}catch{$('#syncTxt').textContent='Guardado solo en este navegador'}},700)}
 const saveM=(y,m)=>save('m-'+mk(y,m));
 const allKeys=()=>['settings','fin',...Object.keys(S.months).map(k=>'m-'+k),...Object.keys(S.mv).map(k=>'mv-'+k)];
-function loadLocal(){try{for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);if(key.startsWith(LS)&&!['mf:theme','mf:gh','mf:__t','mf:wlast'].includes(key)){const k=key.slice(LS.length);apply(k,JSON.parse(localStorage.getItem(key)))}}}catch{}}
-async function connect(){if(GH){ghSync();return}try{if(!window.claude)return;const[d,u]=await Promise.all([claude.use('db'),claude.use('user')]);if(!d||!u)return;const id=await u.id();if(!id)return;db=d;dbBase='data/users/'+id;
+function loadLocal(){try{for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);if(key.startsWith(LS)){const k=key.slice(LS.length);if(isData(k))apply(k,JSON.parse(localStorage.getItem(key)))}}}catch{}}
+async function connect(){if(ACC)return;if(GH){ghSync();return}try{if(!window.claude)return;const[d,u]=await Promise.all([claude.use('db'),claude.use('user')]);if(!d||!u)return;const id=await u.id();if(!id)return;db=d;dbBase='data/users/'+id;
  const snap=await db.collection(dbBase).get();
  if(snap.docs.length){for(const doc of snap.docs){try{const v=JSON.parse(doc.data().json);apply(doc.id,v);lsSet(doc.id,v)}catch{}}applyTheme();render()}
  else if(!snap.metadata?.fromCache&&Object.keys(S.months).length)allKeys().forEach(save);
@@ -383,11 +398,11 @@ const HASH={ini:'inicio',cal:'turnos',fin:'finanzas',ana:'analisis',cfg:'ajustes
 // Ajuste único (dic 2026): turnos de 8 h sin descanso y domingo/festivo como hora completa + recargo,
 // igual que la app de recargos de referencia. Solo cambia los descansos de 30 min en turnos de 8 h (el antiguo predeterminado).
 const old8=e=>{const a=pt(e.start),b=pt(e.end);return a!==null&&b!==null&&((b-a+1440)%1440)===480&&+e.breakMins===30};
-function migrateRef(){if(UI.sim||(GH&&!pulled))return;const st=S.settings;
+function migrateRef(){if(UI.sim||((GH||FBU)&&!pulled))return;const st=S.settings;
  if((st.v||0)<3){if((st.v||0)<2&&st.sundayPay==='surcharge')st.sundayPay='full';S.shifts.forEach(x=>{if(x.type==='work'&&old8(x))x.breakMins=0});st.v=3;save('settings')}
  for(const k in S.months){const mo=S.months[k];if(!mo||(mo.v||0)>=3)continue;for(const d in mo.days){const e=mo.days[d];if(shiftById(e.shiftId)?.type==='work'&&old8(e))e.breakMins=0}mo.v=3;save('m-'+k)}}
 // Finanzas v2: categorías de retiros y otras deudas, y tipo de cuenta (tarjeta / grupo) según el nombre.
-function finMigrate(){if(UI.sim||(GH&&!pulled)||(S.fin.v||0)>=2)return;const C=S.fin.categories,add=(id,label,color)=>{if(!C.some(c=>c.id===id))C.push({id,label,type:'gasto',color})};
+function finMigrate(){if(UI.sim||((GH||FBU)&&!pulled)||(S.fin.v||0)>=2)return;const C=S.fin.categories,add=(id,label,color)=>{if(!C.some(c=>c.id===id))C.push({id,label,type:'gasto',color})};
  add('efec','Retiros en efectivo','#0d9488');add('deuda','Créditos y tarjetas','#b91c1c');add('otrasd','Otras deudas','#7f1d1d');
  S.fin.accounts.forEach(a=>{if(!a.kind)a.kind=isGroup(a)?'grupo':isCard(a)?'tarjeta':'cuenta'});S.fin.v=2;save('fin')}
 function render(){EST={};migrateRef();finMigrate();$('#tabs').innerHTML=VIEWS.map(([k,l])=>`<button class="tab ${UI.view===k?'on':''}" data-a="view" data-v="${k}">${l}</button>`).join('');
@@ -807,6 +822,7 @@ function vCfg(){const st=S.settings,n=getNorm(UI.Y,UI.M),Y=UI.Y;
   <div class="presets">${Object.entries(THEMES).map(([k,p])=>`<button class="preset ${th.preset===k?'on':''}" data-a="theme" data-v="${k}"><span class="sw">${['--bg-app','--primary','--accent','--gold'].map(c=>`<span style="background:${p.v[c]}"></span>`).join('')}</span><b style="font-size:.8rem">${p.name}</b><span class="mute">${p.desc}</span></button>`).join('')}</div>
   <div class="picks">${[['--primary','Primario'],['--accent','Acento'],['--gold','Destacado'],['--success','Éxito'],['--bg-app','Fondo']].map(([c,l])=>`<label class="pick"><span>${l}</span><input type="color" value="${esc(v[c])}" data-color="${c}"></label>`).join('')}</div></div></div></div>
  <div class="card"><div class="ch"><div><div class="ct">📜 Matriz normativa Colombia 2025 – 2027</div><div class="cs">Ley 2101/2021 (jornada) y Ley 2466/2025 (dominical y nocturno)</div></div></div><div class="scroll"><table><thead><tr><th>Vigencia</th><th class="num">SMLMV</th><th class="num">Aux. transp.</th><th>Jornada</th><th>Divisor</th><th>Nocturna</th><th>Dom/Fest</th></tr></thead><tbody>${mat}</tbody></table></div></div>
+ ${accCard()}
  ${syncCard()}
  ${mailCard()}`}
 
@@ -952,10 +968,78 @@ function impTpl(){const t=new Date(),r=[['Fecha','Turno']],ex=['06:00 - 14:00','
  dl('Plantilla_turnos.csv',new Blob(['\uFEFF'+r.map(x=>x.join(';')).join('\n')],{type:'text/csv'}))}
 $('#fImp').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)impRead(fs)};
 
+/* ===================== 13a. CUENTAS DE GOOGLE (FIREBASE): CADA PERSONA VE SOLO SUS DATOS ===================== */
+// Se activa al llenar config.js. Cada persona entra con su cuenta de Google (contraseña o llave de acceso) y sus datos
+// se guardan en Firestore bajo users/<su id>; las reglas de Firestore impiden que otra cuenta los lea o los cambie.
+const FBC=(()=>{const c=window.MF_FIREBASE;return c&&c.apiKey&&c.projectId&&!window.claude?c:null})();
+const ACC=!!FBC;
+let FB=null,FBU=null,ACC_OFF=false;const fbDirty=new Set();let fbBusy=false,fbAgain=false;
+const GLOGO='<svg class="gimg" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>';
+async function fbLoad(){if(FB)return FB;const base=(FBC.sdk||'https://www.gstatic.com/firebasejs/13.5.1').replace(/\/$/,'');
+ const[app,au,fs]=await Promise.all(['app','auth','firestore'].map(n=>import(`${base}/firebase-${n}.js`)));
+ const a=app.initializeApp({apiKey:FBC.apiKey,authDomain:FBC.authDomain,projectId:FBC.projectId,appId:FBC.appId});
+ const auth=au.getAuth(a);try{auth.languageCode='es'}catch{}
+ FB={au,fs,auth,db:fs.getFirestore(a)};return FB}
+function lockView(mode,extra){const b=$('#lockBox');if(!b)return;const head=`<div class="bicon" style="margin:0 auto;background:var(--primary,#5b3df5);width:52px;height:52px"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 19V13M10 19V9M15 19V12M20 19V5"/></svg></div>`;
+ if(mode==='load')b.innerHTML=`${head}<h2>Manejo de Finanzas</h2><p>Abriendo…</p>`;
+ else if(mode==='in')b.innerHTML=`${head}<h2>Entra con tu cuenta de Google</h2><p>Tus turnos, ingresos y gastos son solo tuyos: nadie más que use la app puede verlos.</p>
+  <button class="btn bp" data-a="accIn">${GLOGO} Continuar con Google</button>
+  <p style="font-size:.76rem;margin-top:.8rem">Si tu cuenta de Google tiene llave de acceso (passkey), Google te la pedirá. Cada persona entra con su propia cuenta y empieza con su app vacía.</p>${extra?`<p class="tr" style="font-size:.8rem">${esc(extra)}</p>`:''}`;
+ else if(mode==='claim')b.innerHTML=`${head}<h2>Hola${extra?', '+esc(extra):''}</h2><p>Este dispositivo tiene datos guardados de antes de usar cuentas (turnos, cuentas y movimientos).</p><p><b>¿Esos datos son tuyos?</b> Si los pasas a tu cuenta, quedan privados para ti y desaparecen de este dispositivo para cualquier otra persona.</p>
+  <button class="btn bp" data-a="accClaim" data-v="1">Sí, son míos: pasarlos a mi cuenta</button><button class="btn" data-a="accClaim" data-v="0">No son míos: empezar con mis datos</button>`;
+ else if(mode==='err')b.innerHTML=`${head}<h2>No se pudo abrir la app</h2><p>${esc(extra||'Revisa tu conexión a internet.')}</p><button class="btn bp" data-a="accRetry">Reintentar</button>`}
+function lastAcc(){try{return JSON.parse(localStorage.getItem('mf:last'))}catch{return null}}
+const legacyKeys=()=>{const o=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith('mf:')&&!k.startsWith('mf:u:')&&(isData(k.slice(3))||Object.values(META).includes(k)))o.push(k)}return o};
+const hasLegacy=()=>legacyKeys().some(k=>isData(k.slice(3)));
+const userHasLocal=uid=>{const p='mf:u:'+uid+':';for(let i=0;i<localStorage.length;i++)if(localStorage.key(i).startsWith(p))return true;return false};
+function claimLegacy(uid){const p='mf:u:'+uid+':',inv=Object.fromEntries(Object.entries(META).map(([n,k])=>[k,n]));
+ legacyKeys().forEach(k=>{try{localStorage.setItem(inv[k]?p+'__'+inv[k]:p+k.slice(3),localStorage.getItem(k));localStorage.removeItem(k)}catch{}})}
+function useUser(u){LS='mf:u:'+u.uid+':';S={settings:structuredClone(DEF_SET),shifts:structuredClone(DEF_SHIFTS),months:{},fin:structuredClone(DEF_FIN),mv:{}};
+ loadLocal();loadT();applyTheme();document.body.classList.remove('locked');render()}
+async function accStart(){ACC_OFF=false;lockView('load');
+ try{await fbLoad()}catch{const l=lastAcc();if(l&&userHasLocal(l.uid)){ACC_OFF=true;useUser(l);setSync('Sin conexión: guardado en este dispositivo');return}lockView('err','Revisa tu conexión a internet para entrar.');return}
+ const{au,auth}=FB;au.getRedirectResult(auth).catch(e=>lockView('in',accErr(e)));
+ au.onAuthStateChanged(auth,u=>{if(!u){FBU=null;lockView('in');document.body.classList.add('locked');return}
+  if(FBU&&FBU.uid===u.uid)return;if(FBU&&FBU.uid!==u.uid){location.reload();return}
+  const info={uid:u.uid,name:u.displayName||'',email:u.email||'',photo:u.photoURL||''};
+  if(!userHasLocal(u.uid)&&hasLegacy()){UI.pend=info;lockView('claim',(info.name||'').split(' ')[0]);return}
+  accEnter(info)})}
+function accEnter(info){FBU=info;UI.pend=null;try{localStorage.setItem('mf:last',JSON.stringify(info))}catch{}pulled=false;useUser(info);setSync('Conectando con tu cuenta…');fbSync();if(GH)ghSync()}
+const accErr=e=>{const c=e?.code||'';return/popup-closed|cancelled-popup|user-cancelled/.test(c)?'':/unauthorized-domain/.test(c)?'Este dominio no está autorizado en Firebase (Authentication → Configuración → Dominios autorizados).':/network/.test(c)?'Sin conexión a internet.':/operation-not-allowed/.test(c)?'Activa el proveedor Google en Firebase (Authentication → Método de acceso).':'No se pudo entrar con Google'+(c?' ('+c+')':'')+'.'};
+async function accIn(){try{await fbLoad();const{au,auth}=FB,pr=new au.GoogleAuthProvider();pr.setCustomParameters({prompt:'select_account'});
+  try{await au.signInWithPopup(auth,pr)}catch(e){if(/popup-blocked|operation-not-supported|web-storage-unsupported/.test(e?.code||''))await au.signInWithRedirect(auth,pr);else throw e}}
+ catch(e){const t=accErr(e);lockView('in',t)}}
+const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,ko)=>setTimeout(()=>ko(Object.assign(new Error('timeout'),{code:'unavailable'})),ms))]);
+const fbRef=k=>FB.fs.doc(FB.db,'users',FBU.uid,'partes',k);
+// Firestore guarda hasta ~1 MB por documento: cada parte (ajustes, finanzas, un mes, un año de movimientos) va en su propio documento.
+function fbPut(k){const d=partOf(k);if(d===undefined)return Promise.resolve();return withTimeout(FB.fs.setDoc(fbRef(k),{json:JSON.stringify(d),t:T[k]||Date.now()}),20000)}
+const fbOk=()=>setSync('Guardado en tu cuenta · '+new Date().toLocaleTimeString('es-CO',{hour:'2-digit',minute:'2-digit'}));
+const fbFail=e=>setSync(e?.code==='permission-denied'?'Sin permiso: revisa las reglas de Firestore':'Sin conexión: guardado en este dispositivo');
+async function fbFlush(){if(!FBU||ACC_OFF||UI.sim)return;if(!pulled||fbBusy){fbSync();return}const ks=[...fbDirty];fbDirty.clear();if(!ks.length)return;setSync('Guardando…');
+ try{await Promise.all(ks.map(fbPut));fbOk()}catch(e){ks.forEach(k=>fbDirty.add(k));fbFail(e)}}
+async function fbSync(){if(!FBU||ACC_OFF||UI.sim)return;if(fbBusy){fbAgain=true;return}fbBusy=true;setSync('Sincronizando…');
+ try{const snap=await withTimeout(FB.fs.getDocs(FB.fs.collection(FB.db,'users',FBU.uid,'partes')),20000),cloud={};snap.forEach(d=>{cloud[d.id]=d.data()});
+  let changed=false;for(const k in cloud){const c=cloud[k];if(!T[k]||c.t>T[k]){try{const v=JSON.parse(c.json);apply(k,v);lsSet(k,v);T[k]=c.t;changed=true}catch{}}}
+  const keys=allKeys(),up=[];keys.forEach(k=>{if(!T[k])T[k]=1;if(!cloud[k]||T[k]>cloud[k].t||fbDirty.has(k))up.push(k)});saveT();fbDirty.clear();
+  const first=!pulled;pulled=true;if(changed||first){applyTheme();if(!$('#ov').classList.contains('on'))render()}
+  try{await Promise.all(up.map(fbPut))}catch(e){up.forEach(k=>fbDirty.add(k));throw e}fbOk()}
+ catch(e){fbFail(e)}
+ finally{fbBusy=false;if(fbAgain){fbAgain=false;setTimeout(fbSync,800)}}}
+async function accOut(){if(FBU&&!ACC_OFF){setSync('Guardando…');await fbSync()}
+ if(fbDirty.size||ACC_OFF){ask('Hay cambios sin subir','Conéctate a internet y vuelve a intentarlo. Si cierras sesión igual, los cambios que no se subieron se pierden.',()=>accWipe(),'Cerrar sesión igual');return}accWipe()}
+async function accWipe(){const p=LS;try{const ks=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith(p))ks.push(k)}ks.forEach(k=>localStorage.removeItem(k));localStorage.removeItem('mf:last')}catch{}
+ try{if(FB)await FB.au.signOut(FB.auth)}catch{}location.reload()}
+function accCard(){if(!ACC)return window.claude?'':`<div class="card"><div class="ch"><div><div class="ct">👤 Cuentas privadas</div><div class="cs">Desactivadas: todo queda guardado en este dispositivo</div></div></div><div class="cb"><p class="mute">Para que cada persona entre con su cuenta de Google y solo vea sus propios datos, hay que activar Firebase una sola vez. Los pasos están en el archivo README del proyecto («Cuentas privadas con Google»).</p></div></div>`;
+ const u=FBU||lastAcc()||{};return`<div class="card"><div class="ch"><div><div class="ct">👤 Tu cuenta</div><div class="cs">Tus datos son privados: solo tu cuenta de Google puede leerlos</div></div></div><div class="cb">
+ <div class="row" style="flex-wrap:nowrap;gap:.8rem">${u.photo?`<img class="avatar" src="${esc(u.photo)}" alt="" referrerpolicy="no-referrer">`:'<span class="avatar"></span>'}<div><b>${esc(u.name||'Tu cuenta')}</b><br><span class="mute">${esc(u.email||'')}</span></div></div>
+ <div class="li"><span>Estado</span><b>${esc($('#syncTxt')?.textContent||'')}</b></div>
+ <div class="row" style="margin-top:.6rem"><button class="btn bp" data-a="accSync">Sincronizar ahora</button><button class="btn br" data-a="accOut">Cerrar sesión</button></div>
+ <p class="mute" style="margin-top:.5rem">Al cerrar sesión se borra la copia de este dispositivo; tus datos siguen en tu cuenta. Si prestas el celular o el computador, cierra sesión antes.</p></div></div>`}
+
 /* ===================== 13b. CACHÉ, SINCRONIZACIÓN (GITHUB) E INICIO ===================== */
-let T={},GH=null;try{GH=JSON.parse(localStorage.getItem('mf:gh'))}catch{}
-function loadT(){try{T=JSON.parse(localStorage.getItem('mf:__t'))||{}}catch{T={}}}
-function saveT(){try{localStorage.setItem('mf:__t',JSON.stringify(T))}catch{}}
+let T={},GH=null;
+function loadT(){try{T=JSON.parse(localStorage.getItem(meta('t')))||{}}catch{T={}}try{GH=JSON.parse(localStorage.getItem(meta('gh')))}catch{GH=null}}
+function saveT(){try{localStorage.setItem(meta('t'),JSON.stringify(T))}catch{}}
 function migrate(){try{const ks=[];let has=false;for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith('mf:'))has=true;if(k.startsWith('rpco:'))ks.push(k)}if(!has)ks.forEach(k=>localStorage.setItem('mf:'+k.slice(5),localStorage.getItem(k)))}catch{}}
 const setSync=t=>{const e=$('#syncTxt');if(e)e.textContent=t};
 const b64e=str=>{const by=new TextEncoder().encode(str);let bin='';for(let i=0;i<by.length;i+=0x8000)bin+=String.fromCharCode(...by.subarray(i,i+0x8000));return btoa(bin)};
@@ -975,8 +1059,8 @@ async function ghSync(){if(!GH||UI.sim)return;if(syncing){syncAgain=true;return}
   await pushWidget();lastSync=new Date();setSync('Sincronizado '+lastSync.toLocaleTimeString('es-CO',{hour:'2-digit',minute:'2-digit'}))}
  catch(e){setSync(e.status===401||e.status===403?'Token sin permiso: revisa Ajustes':'Sin conexión: guardado en este dispositivo')}
  finally{syncing=false;if(syncAgain){syncAgain=false;setTimeout(ghSync,800)}}}
-async function pushWidget(){const w=widgetData(NOW.getFullYear(),NOW.getMonth()+1),cmp=JSON.stringify({...w,updated:0});let last=null;try{last=localStorage.getItem('mf:wlast')}catch{}if(cmp===last)return;
- const{sha}=await ghGet('resumen.json');await ghPut('resumen.json',w,sha);try{localStorage.setItem('mf:wlast',cmp)}catch{}}
+async function pushWidget(){const w=widgetData(NOW.getFullYear(),NOW.getMonth()+1),cmp=JSON.stringify({...w,updated:0});let last=null;try{last=localStorage.getItem(meta('wlast'))}catch{}if(cmp===last)return;
+ const{sha}=await ghGet('resumen.json');await ghPut('resumen.json',w,sha);try{localStorage.setItem(meta('wlast'),cmp)}catch{}}
 
 function upcoming(days){const lim=keyOf(addD(new Date(),days)),out=[];S.fin.recurring.forEach(r=>occ(r,300).forEach(d=>{if(!(r.paid||[]).includes(d)&&d<=lim)out.push({r,d})}));return out.sort((a,b)=>a.d.localeCompare(b.d))}
 function nextShift(){for(let i=0;i<21;i++){const dt=addD(new Date(),i),en=entryAt(dt),sh=en&&shiftById(en.shiftId);if(sh&&sh.type==='work')return{fecha:keyOf(dt),dia:i===0?'Hoy':i===1?'Mañana':DIA[dt.getDay()]+' '+dt.getDate(),code:sh.code,name:sh.name,start:en.start,end:en.end,color:sh.color}}return null}
@@ -1021,15 +1105,16 @@ function boot(){addEventListener('hashchange',()=>{routeHash();render()});
  try{if('serviceWorker' in navigator&&location.protocol==='https:'&&!window.claude)navigator.serviceWorker.register('sw.js').catch(()=>{})}catch{}
  try{navigator.storage?.persist?.().catch(()=>{})}catch{}
  addEventListener('beforeinstallprompt',e=>{e.preventDefault();UI.deferred=e;if(['ini','cfg'].includes(UI.view))render()});
- document.addEventListener('visibilitychange',()=>{if(!document.hidden&&GH)ghSync()});setInterval(()=>{if(GH&&!document.hidden)ghSync()},300000)}
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(GH)ghSync();if(FBU)fbSync()});setInterval(()=>{if(document.hidden)return;if(GH)ghSync();if(FBU)fbSync()},300000);
+ addEventListener('online',()=>{if(ACC&&ACC_OFF)location.reload()})}
 const A2={
  quick:v=>{movType=v;movModal('')},
  install:async()=>{if(!UI.deferred)return;UI.deferred.prompt();try{await UI.deferred.userChoice}catch{}UI.deferred=null;render()},
  ghConnect:async()=>{const owner=$('#ghO').value.trim(),repo=$('#ghR').value.trim(),token=$('#ghT').value.trim();if(!owner||!repo||!token){toast('Completa usuario, repositorio y token','err');return}
   const prev=GH;GH={owner,repo,token};try{const r=await ghFetch('');if(!r.ok)throw r.status;const j=await r.json();if(!j.private){GH=prev;toast('Ese repositorio es público: usa uno privado para tus datos','err');return}}catch(e){GH=prev;toast(e===404?'No encuentro el repositorio o el token no tiene acceso':e===401?'Token no válido':'No se pudo conectar con GitHub','err');return}
-  try{localStorage.setItem('mf:gh',JSON.stringify(GH))}catch{}toast('Conectado. Sincronizando…','ok');await ghSync();render()},
+  try{localStorage.setItem(meta('gh'),JSON.stringify(GH))}catch{}toast('Conectado. Sincronizando…','ok');await ghSync();render()},
  ghNow:async()=>{await ghSync();render()},
- ghOff:()=>ask('¿Desconectar este dispositivo?','Tus datos se quedan en este dispositivo y en GitHub; solo se borra el token de aquí.',()=>{GH=null;try{localStorage.removeItem('mf:gh')}catch{}setSync('Guardado en este dispositivo')},'Sí, desconectar')};
+ ghOff:()=>ask('¿Desconectar este dispositivo?','Tus datos se quedan en este dispositivo y en GitHub; solo se borra el token de aquí.',()=>{GH=null;try{localStorage.removeItem(meta('gh'))}catch{}setSync(FBU?'Guardado en tu cuenta de Google':'Guardado en este dispositivo')},'Sí, desconectar')};
 
 /* ===================== 14. EVENTOS ===================== */
 const setPath=(o,p,v)=>{const ks=p.split('.');let x=o;while(ks.length>1)x=x[ks.shift()];x[ks[0]]=v};
@@ -1236,9 +1321,13 @@ document.addEventListener('change',e=>{const el=e.target,d=el.dataset;
   if(f==='type'){r.on=el.value!=='omitir';if(el.value==='transfer'&&!r.to)r.to=S.fin.accounts.find(a=>a.id!==r.acc)?.id||'';if(['gasto','ingreso'].includes(el.value)){const ok=S.fin.categories.some(c=>c.id===r.cat&&c.type===el.value);if(!ok)r.cat=BK.guessCat(r.desc+' '+r.counterpart,el.value)}}
   if(f!=='desc')mailReview()}});
 
+Object.assign(A,{accIn,accOut,accSync:async()=>{await fbSync();render()},accRetry:()=>accStart(),
+ accClaim:v=>{const u=UI.pend;if(!u)return;if(v==='1')claimLegacy(u.uid);accEnter(u)}});
+
 /* ===================== 15. INICIO ===================== */
 try{migrate();const t=JSON.parse(localStorage.getItem('mf:theme'));if(t?.vars)S.settings.theme=t}catch{}
-loadLocal();loadT();applyTheme();routeHash();render();connect();boot();
+if(ACC){document.body.classList.add('locked');lockView('load');routeHash();boot();accStart()}
+else{loadLocal();loadT();applyTheme();routeHash();render();connect();boot()}
 }
 </script>
 </body>

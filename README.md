@@ -9,11 +9,39 @@ Todo con servicios gratuitos.
 | Pieza | Dónde vive | Quién la ve |
 |---|---|---|
 | La app (este repositorio) | `manejo-finanzas`, publicado con GitHub Pages | Pública, pero **no contiene datos** |
-| Tus datos | `manejo-finanzas-datos` (repositorio **privado**), archivos `data.json` y `resumen.json` | Solo tú |
+| Tus datos (con cuentas activadas) | Firestore, en la ruta de tu cuenta de Google | Solo tú |
+| Tus datos (sincronización opcional) | `manejo-finanzas-datos` (repositorio **privado**), archivos `data.json` y `resumen.json` | Solo tú |
 | Copia local | Almacenamiento del navegador de cada dispositivo | Solo ese dispositivo |
 
 La app guarda cada cambio primero en el dispositivo y, si está conectada, lo sube a GitHub unos segundos después.
 Al abrirla en otro dispositivo, trae lo más reciente. Si dos dispositivos cambian cosas distintas, se combinan por mes.
+
+## Cuentas privadas con Google
+
+Con las cuentas activadas, la app pide **entrar con Google** antes de mostrar nada. Cada persona ve solo sus propios turnos,
+ingresos, gastos y ajustes, y quien entra por primera vez empieza con la app vacía. Si tu cuenta de Google tiene
+**llave de acceso (passkey)**, Google te la pide al entrar.
+
+- **Dónde quedan los datos:** en Firestore (Firebase, plan gratuito Spark), en `users/<id de la cuenta>/partes/...`.
+  Las reglas de [`firestore.rules`](firestore.rules) solo dejan leer y escribir esa ruta a su dueño.
+- **En cada dispositivo:** la copia local se guarda aparte por cuenta. Al **cerrar sesión** (Ajustes → Tu cuenta) se borra
+  la copia de ese dispositivo; los datos siguen en la cuenta. Si prestas el celular, cierra sesión antes.
+- **Datos de antes:** la primera vez que alguien entra en un dispositivo que ya tenía datos, la app pregunta si son suyos.
+  Si dice que sí, pasan a su cuenta y dejan de estar disponibles para cualquier otra persona en ese dispositivo.
+- La sincronización con GitHub y el widget de iPhone siguen funcionando, ahora configurados por cuenta.
+
+### Activarlas (una sola vez, gratis)
+
+1. Entra a [console.firebase.google.com](https://console.firebase.google.com/) → **Crear proyecto** (puedes elegir el mismo
+   proyecto de Google Cloud que usas para Gmail). Google Analytics no hace falta.
+2. **Authentication → Comenzar → Método de acceso → Google → Habilitar** y guarda.
+3. **Authentication → Configuración → Dominios autorizados → Agregar dominio:** `bikut4.github.io`.
+4. **Firestore Database → Crear base de datos** (modo producción, la ubicación que prefieras).
+   En la pestaña **Reglas** pega el contenido de `firestore.rules` y pulsa **Publicar**.
+5. **Configuración del proyecto (⚙️) → Tus apps → Web (`</>`)**: registra la app y copia `apiKey`, `authDomain`,
+   `projectId` y `appId` en [`config.js`](config.js). Estos valores no son secretos; lo que protege los datos son las reglas.
+
+Mientras `config.js` tenga `null`, la app funciona como antes: sin inicio de sesión y todo guardado en el dispositivo.
 
 ## Instalar en cada dispositivo
 
