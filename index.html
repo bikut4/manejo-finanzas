@@ -299,6 +299,9 @@ function apply(k,v){if(!v)return;if(k==='settings'){const s=v.settings||{};S.set
 function save(k){if(UI.sim||(ACC&&!FBU&&!ACC_OFF))return;const v=partOf(k);if(v===undefined)return;lsSet(k,v);if(!((GH||FBU)&&!pulled&&!T[k]))T[k]=Date.now();saveT();clearTimeout(timers[k]);if(FBU){fbDirty.add(k);clearTimeout(timers.__fb);timers.__fb=setTimeout(fbFlush,1500)}if(GH){clearTimeout(timers.__gh);timers.__gh=setTimeout(ghSync,3000)}if(GH||FBU||!db)return;
  timers[k]=setTimeout(async()=>{try{$('#syncTxt').textContent='Sincronizando…';await db.doc(dbBase+'/'+k).set({json:JSON.stringify(partOf(k))});$('#syncTxt').textContent='Guardado en tu cuenta'}catch{$('#syncTxt').textContent='Guardado solo en este navegador'}},700)}
 const saveM=(y,m)=>save('m-'+mk(y,m));
+// Para migraciones automáticas: guarda el cambio pero, si esa parte nunca tuvo datos propios en este dispositivo,
+// la deja con fecha «de fábrica» para que no pise los datos reales que lleguen de la nube o de GitHub.
+function saveSoft(k){const real=T[k]>1;save(k);if(!real&&T[k]){T[k]=1;saveT()}}
 const allKeys=()=>['settings','fin',...Object.keys(S.months).map(k=>'m-'+k),...Object.keys(S.mv).map(k=>'mv-'+k)];
 function loadLocal(){try{for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);if(key.startsWith(LS)){const k=key.slice(LS.length);if(isData(k))apply(k,JSON.parse(localStorage.getItem(key)))}}}catch{}}
 async function connect(){if(ACC)return;if(GH){ghSync();return}try{if(!window.claude)return;const[d,u]=await Promise.all([claude.use('db'),claude.use('user')]);if(!d||!u)return;const id=await u.id();if(!id)return;db=d;dbBase='data/users/'+id;
@@ -399,12 +402,12 @@ const HASH={ini:'inicio',cal:'turnos',fin:'finanzas',ana:'analisis',cfg:'ajustes
 // igual que la app de recargos de referencia. Solo cambia los descansos de 30 min en turnos de 8 h (el antiguo predeterminado).
 const old8=e=>{const a=pt(e.start),b=pt(e.end);return a!==null&&b!==null&&((b-a+1440)%1440)===480&&+e.breakMins===30};
 function migrateRef(){if(UI.sim||((GH||FBU)&&!pulled))return;const st=S.settings;
- if((st.v||0)<3){if((st.v||0)<2&&st.sundayPay==='surcharge')st.sundayPay='full';S.shifts.forEach(x=>{if(x.type==='work'&&old8(x))x.breakMins=0});st.v=3;save('settings')}
- for(const k in S.months){const mo=S.months[k];if(!mo||(mo.v||0)>=3)continue;for(const d in mo.days){const e=mo.days[d];if(shiftById(e.shiftId)?.type==='work'&&old8(e))e.breakMins=0}mo.v=3;save('m-'+k)}}
+ if((st.v||0)<3){if((st.v||0)<2&&st.sundayPay==='surcharge')st.sundayPay='full';S.shifts.forEach(x=>{if(x.type==='work'&&old8(x))x.breakMins=0});st.v=3;saveSoft('settings')}
+ for(const k in S.months){const mo=S.months[k];if(!mo||(mo.v||0)>=3)continue;for(const d in mo.days){const e=mo.days[d];if(shiftById(e.shiftId)?.type==='work'&&old8(e))e.breakMins=0}mo.v=3;saveSoft('m-'+k)}}
 // Finanzas v2: categorías de retiros y otras deudas, y tipo de cuenta (tarjeta / grupo) según el nombre.
 function finMigrate(){if(UI.sim||((GH||FBU)&&!pulled)||(S.fin.v||0)>=2)return;const C=S.fin.categories,add=(id,label,color)=>{if(!C.some(c=>c.id===id))C.push({id,label,type:'gasto',color})};
  add('efec','Retiros en efectivo','#0d9488');add('deuda','Créditos y tarjetas','#b91c1c');add('otrasd','Otras deudas','#7f1d1d');
- S.fin.accounts.forEach(a=>{if(!a.kind)a.kind=isGroup(a)?'grupo':isCard(a)?'tarjeta':'cuenta'});S.fin.v=2;save('fin')}
+ S.fin.accounts.forEach(a=>{if(!a.kind)a.kind=isGroup(a)?'grupo':isCard(a)?'tarjeta':'cuenta'});S.fin.v=2;saveSoft('fin')}
 function render(){EST={};migrateRef();finMigrate();$('#tabs').innerHTML=VIEWS.map(([k,l])=>`<button class="tab ${UI.view===k?'on':''}" data-a="view" data-v="${k}">${l}</button>`).join('');
  $('#hdrNorm').textContent=getNorm(UI.Y,UI.M).code;$('#simBar').style.display=UI.sim?'block':'none';
  document.body.classList.toggle('wmode',UI.wmode===true);$('#main').innerHTML=UI.wmode?vIni(true):({ini:vIni,cal:vCal,ana:vAna,fin:vFin,cfg:vCfg})[UI.view]();try{const h='#'+(UI.wmode?'widget':HASH[UI.view]);if(location.hash!==h)history.replaceState(null,'',h)}catch{}if(UI.view==='ana')drawChart()}

@@ -1,5 +1,5 @@
 // Caché sin conexión. Sube el número de versión cuando cambies archivos.
-const VERSION = 'mf-v17';
+const VERSION = 'mf-v18';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png', './bancos.js', './config.js'];
 
 self.addEventListener('install', e => {
