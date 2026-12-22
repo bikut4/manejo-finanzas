@@ -983,11 +983,19 @@ async function fbLoad(){if(FB)return FB;const base=(FBC.sdk||'https://www.gstati
 function lockView(mode,extra){const b=$('#lockBox');if(!b)return;const head=`<div class="bicon" style="margin:0 auto;background:var(--primary,#5b3df5);width:52px;height:52px"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 19V13M10 19V9M15 19V12M20 19V5"/></svg></div>`;
  if(mode==='load')b.innerHTML=`${head}<h2>Manejo de Finanzas</h2><p>Abriendo…</p>`;
  else if(mode==='in')b.innerHTML=`${head}<h2>Entra con tu cuenta de Google</h2><p>Tus turnos, ingresos y gastos son solo tuyos: nadie más que use la app puede verlos.</p>
-  <button class="btn bp" data-a="accIn">${GLOGO} Continuar con Google</button>
-  <p style="font-size:.76rem;margin-top:.8rem">Si tu cuenta de Google tiene llave de acceso (passkey), Google te la pedirá. Cada persona entra con su propia cuenta y empieza con su app vacía.</p>${extra?`<p class="tr" style="font-size:.8rem">${esc(extra)}</p>`:''}`;
+  <div id="gbtn" style="display:flex;justify-content:center;margin-top:.8rem;min-height:44px"></div>
+  <button class="btn bp" id="accInBtn" data-a="accIn" ${FBC.googleClientId?'style="display:none"':''}>${GLOGO} Continuar con Google</button>
+  <p style="font-size:.76rem;margin-top:.8rem">Si tu cuenta de Google tiene llave de acceso (passkey), Google te la pedirá. Cada persona entra con su propia cuenta y empieza con su app vacía.</p>${extra?`<p class="tr" style="font-size:.8rem">${esc(extra)}</p>`:''}`,gisButton();
  else if(mode==='claim')b.innerHTML=`${head}<h2>Hola${extra?', '+esc(extra):''}</h2><p>Este dispositivo tiene datos guardados de antes de usar cuentas (turnos, cuentas y movimientos).</p><p><b>¿Esos datos son tuyos?</b> Si los pasas a tu cuenta, quedan privados para ti y desaparecen de este dispositivo para cualquier otra persona.</p>
   <button class="btn bp" data-a="accClaim" data-v="1">Sí, son míos: pasarlos a mi cuenta</button><button class="btn" data-a="accClaim" data-v="0">No son míos: empezar con mis datos</button>`;
  else if(mode==='err')b.innerHTML=`${head}<h2>No se pudo abrir la app</h2><p>${esc(extra||'Revisa tu conexión a internet.')}</p><button class="btn bp" data-a="accRetry">Reintentar</button>`}
+// Botón oficial de Google (Google Identity Services): funciona en el propio dominio de la app, sin ventanas de
+// firebaseapp.com, así que no lo bloquean Safari, Brave ni la app instalada. Si no carga, queda el botón de respaldo.
+function gisButton(){if(!FBC.googleClientId)return;const show=()=>{const b=$('#accInBtn');if(b)b.style.display=''};
+ loadGIS().then(()=>{const el=$('#gbtn');if(!el)return;google.accounts.id.initialize({client_id:FBC.googleClientId,ux_mode:'popup',use_fedcm_for_button:true,
+   callback:async r=>{try{await fbLoad();const{au,auth}=FB;await au.signInWithCredential(auth,au.GoogleAuthProvider.credential(r.credential))}catch(e){lockView('in',accErr(e))}}});
+  google.accounts.id.renderButton(el,{theme:'filled_blue',size:'large',shape:'pill',text:'continue_with',locale:'es',width:Math.min(320,el.clientWidth||320)})}).catch(show);
+ setTimeout(()=>{if(!$('#gbtn')?.children.length)show()},6000)}
 function lastAcc(){try{return JSON.parse(localStorage.getItem('mf:last'))}catch{return null}}
 const legacyKeys=()=>{const o=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith('mf:')&&!k.startsWith('mf:u:')&&(isData(k.slice(3))||Object.values(META).includes(k)))o.push(k)}return o};
 const hasLegacy=()=>legacyKeys().some(k=>isData(k.slice(3)));
