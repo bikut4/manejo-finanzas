@@ -127,6 +127,21 @@ igual aparece en la lista, desmarcado y con un pedazo de su texto: escribes o co
 
 Las pruebas del lector se corren con `node tests/bancos.test.js`.
 
+## Ahorro y avisos
+
+**Ahorro** (pestaña 🎯) sugiere métodos con la mediana de tus últimos 6 meses completos: deuda primero, págate primero, 50/30/20,
+sobres, ahorrar recargos y el reto de 26 quincenas. Al activar uno, define el tope del mes y cuánto apartar en cada quincena.
+También tiene metas con aportes y un simulador de deudas (avalancha y bola de nieve). La tasa de cada tarjeta y su día de pago
+se ponen al editar la cuenta; sin tasa se usa 29,27 % E.A. (usura de consumo de diciembre de 2026).
+
+**Avisos** (Inicio y Ajustes → Avisos y notificaciones): presupuesto, topes, ritmo de gasto, gastos grandes, pagos, tarjetas,
+quincenas, días sin registrar, resumen semanal y saldo bajo. Las reglas están en `alertas.js`.
+- No hay servidor: la app guarda una foto de los números en el dispositivo (IndexedDB) y se borra al cerrar sesión.
+- Con la app cerrada usan *Periodic Background Sync*: solo Chrome con la app instalada, y Chrome decide la hora.
+- Las preferencias se sincronizan; el permiso de notificaciones se da en cada dispositivo.
+
+Pruebas: `node tests/alertas.test.js`.
+
 ## Actualizar la app
 
 Cada cambio que se sube a la rama `main` se publica solo en GitHub Pages en 1–2 minutos.
