@@ -1,6 +1,7 @@
 // Caché sin conexión. Sube el número de versión cuando cambies archivos.
-const VERSION = 'mf-v18';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png', './bancos.js', './config.js'];
+importScripts('alertas.js');
+const VERSION = 'mf-v19';
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png', './bancos.js', './alertas.js', './config.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -44,5 +45,23 @@ self.addEventListener('fetch', e => {
       return res;
     }).catch(() => hit);
     return hit || net;
+  }));
+});
+
+/* ---- Avisos con la app cerrada ----
+   Chrome en Android despierta esto de vez en cuando si la app está instalada (él decide la hora).
+   Usa la última foto que guardó la app en este dispositivo; no consulta la red. */
+const hoyLocal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` };
+self.addEventListener('periodicsync', e => {
+  if (e.tag === 'mf-avisos') e.waitUntil(self.MF_AVISOS.notificar(self.registration, hoyLocal()));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = new URL('./#' + (e.notification.data?.ir || 'inicio'), self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async cs => {
+    const c = cs.find(x => x.url.startsWith(self.registration.scope));
+    if (!c) return self.clients.openWindow(url);
+    c.postMessage({ mfIr: e.notification.data?.ir || 'inicio' });
+    return c.focus();
   }));
 });
